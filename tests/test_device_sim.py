@@ -149,3 +149,76 @@ def test_console_shows_calllogs_error_reply():
                     [(r"getCallLogs", [b"callLogs\n", b"No call logs found on the device\n", b"END123\n"], 0.2)],
                     ["getCallLogs", "exit"])
     assert "No call logs found" in text
+
+
+def test_feature_matrix_every_command(tmp_path, monkeypatch):
+    """Every documented command, driven through the real session loop against
+    the scripted wire format. This is the console-side feature matrix; the
+    device side is covered by the smali structure/type checkers."""
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "Dumps").mkdir()
+
+    # the shell sub-loop reads operator input from its own queue (fed by the
+    # CLI feeder in production); preload the one scripted shell command
+    real_shell_loop = utils._shell_loop
+
+    def shell_loop_with_scripted_input(client, shell_input):
+        shell_input.put("exit")
+        return real_shell_loop(client, shell_input)
+
+    monkeypatch.setattr(utils, "_shell_loop", shell_loop_with_scripted_input)
+
+    script = [
+        (r"deviceInfo", [b"----\nManufacturer: Acme\nModel: FakePhone\n----\n"], 0),
+        (r"camList", [b"0 -- Back Camera\n1 -- Front Camera\n"], 0),
+        (r"takepic \d+", [b"IMAGE\n", b"QUJDREVGRQ==", b"\nEND123\n"], 0),
+        (r"screenshot", [b"screenshot\n", b"U0NSRUVOUEpH", b"\nEND123\n"], 0),
+        (r"startVideo \d+", [b"started video recorder\n"], 0),
+        (r"stopVideo", [b"stopVideo123\n", b"VkFERU8=", b"\nEND123\n"], 0),
+        (r"startAudio", [b"started audio recorder\n"], 0),
+        (r"stopAudio", [b"stopAudio\n", b"QVVE", b"\nEND123\n"], 0),
+        (r"getSMS inbox", [b"readSMS inbox\n", b"1#555 : hi\n", b"END123\n"], 0),
+        (r"getSMS sent", [b"readSMS sent\n", b"2#555 : yo\n", b"END123\n"], 0),
+        (r"getCallLogs", [b"callLogs\n", b"123#Number : 555\n", b"END123\n"], 0),
+        (r"getLocation", [b"getLocation\n", b"28.6,77.2\n", b"END123\n"], 0),
+        (r"getIP", [b"10.0.0.5\n"], 0),
+        (r"getSimDetails", [b"----\nSIM1 : Jio\n----\n"], 0),
+        (r"getClipData", [b"clipboard text here\n"], 0),
+        (r"getMACAddress", [b"aa:bb:cc:dd:ee:ff\n"], 0),
+        (r"vibrate \d+", [b"vibrated\n"], 0),
+        (r"shell", [b"SHELL\n----------Starting Shell----------\nEND123\n"], 0),
+        (r"exit", [b"Exiting\nEND123\n"], 0),
+        (r"bogus-xyz", [b"Unknown Command \n"], 0),
+    ]
+    commands = ["deviceInfo", "camList", "takepic 0", "screenshot",
+                "startVideo 0", "stopVideo", "startAudio", "stopAudio",
+                "getSMS inbox", "getSMS sent", "getCallLogs", "getLocation",
+                "getIP", "getSimDetails", "getClipData", "getMACAddress",
+                "vibrate 3", "shell", "bogus-xyz", "exit"]
+    text = run_case("feature-matrix", script, commands)
+    checks = [
+        "FakePhone",                  # deviceInfo
+        "Back Camera",                # camList
+        "Taking Image", "Succesfully Saved",   # takepic -> image dump
+        "Capturing Screen",           # screenshot
+        "started video recorder",     # startVideo ack
+        "Downloading Video",          # stopVideo -> video dump
+        "started audio recorder",     # startAudio ack
+        "Downloading Audio",          # stopAudio -> audio dump
+        "Getting inbox SMS",          # getSMS any box
+        "Getting sent SMS",
+        "Getting Call Logs",          # getCallLogs
+        "28.6,77.2",                  # getLocation
+        "10.0.0.5",                   # getIP
+        "Jio",                        # getSimDetails
+        "clipboard text here",        # getClipData
+        "aa:bb:cc:dd:ee:ff",          # getMACAddress
+        "vibrated",                   # vibrate multi-digit
+        "Starting Shell", "Exiting Shell",    # shell round trip incl. exit
+        "Unknown Command",            # unknown command
+    ]
+    missing = [c for c in checks if c not in text]
+    assert not missing, "missing outputs: %r\n--- output ---\n%s" % (missing, text)
+    # media/text payloads must have landed in Dumps/
+    saved = list((tmp_path / "Dumps").iterdir())
+    assert saved, "no payload dumps were saved"

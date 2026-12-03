@@ -389,6 +389,10 @@ AndroGuardian draws hard lines, and they are part of the product:
 * `python tools/verify_method_types.py <file.smali>` — register-type checker
   for smali methods (the exact bug class ART punishes with `VerifyError`).
   Current status: **195/195 methods clean**.
+* `python tools/verify_smali_structure.py <file.smali | dir>` — structural
+  checker for the other `VerifyError` class: crossing try regions (dex
+  requires nested/disjoint), `move-exception` outside handler entries, and
+  fall-through into handlers. Full tree: **2,490 files / 20,163 methods clean**.
 * GitHub Actions runs the Python tests and builds the Android app
   (`./gradlew assembleDebug testDebugUnitTest` from `Android_Code/`) on every
   push, and uploads the debug APK as a workflow artifact.

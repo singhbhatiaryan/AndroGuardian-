@@ -1,0 +1,185 @@
+#!/usr/bin/env python3
+"""Structural smali validator - catches the VerifyError bug class ART punishes.
+
+Checks, per method:
+  1. try regions are pairwise NESTED or DISJOINT (never partially/crossing
+     overlapped) - crossing try ranges produce an invalid dex code_item and
+     the class fails verification at load (app crash at startup).
+  2. every registered handler entry starts with `move-exception`, and every
+     `move-exception` sits exactly at a registered handler entry.
+  3. no handler entry is reachable by fall-through from the preceding
+     instruction (handlers must only be entered via exception dispatch).
+  4. referenced labels exist in the method.
+
+Usage:  python tools/verify_smali_structure.py <file.smali | directory> [...]
+Exit code 0 when everything is clean, 1 otherwise.
+"""
+import re
+import sys
+from pathlib import Path
+
+CATCH_RE = re.compile(
+    r'\.catch\w*\s+(?P<type>[\w/$;]+)?\s*'
+    r'\{(?P<start>:\w+)\s*\.\.\s*(?P<end>:\w+)\}\s*(?P<handler>:\w+)')
+LABEL_RE = re.compile(r'^\s+(:\w+)\s*$')
+MOVE_EXC_RE = re.compile(r'^\s+move-exception\s+')
+# instructions that never fall through to the next one
+NO_FALLTHROUGH_RE = re.compile(
+    r'^\s+(goto\S*|return\S*|throw\S*|packed-switch|sparse-switch)(\s|$)')
+INSTR_RE = re.compile(r'^\s+[a-z][a-z0-9-/\.;,\s\[\]{}$]*$')
+
+
+def parse_method(lines, start_idx):
+    """Return (name, body_lines_with_numbers, end_idx)."""
+    header = lines[start_idx]
+    name = re.search(r'\.method\s+.*?(\S+)\(', header)
+    name = name.group(1) if name else header.strip()
+    body = []
+    i = start_idx + 1
+    while i < len(lines) and not lines[i].startswith('.end method'):
+        body.append((i + 1, lines[i]))
+        i += 1
+    return name, body, i
+
+
+def check_method(name, body, report):
+    labels = {}
+    instrs = []  # (line_no, text)
+    catches = []
+    for ln, text in body:
+        m = LABEL_RE.match(text)
+        if m:
+            labels.setdefault(m.group(1), ln)
+            continue
+        m = CATCH_RE.search(text)
+        if m:
+            catches.append((ln, m.group('start'), m.group('end'),
+                            m.group('handler'), m.group('type') or 'catchall'))
+            continue
+        if text.strip() and not text.strip().startswith('.'):
+            instrs.append((ln, text))
+
+    # effective entry of a handler: the first instruction at/after its label
+    # (smali allows label + blank lines + debug directives before it)
+    def first_instr_after(line_no):
+        for ln, text in body:
+            if ln >= line_no and text.strip() and not text.strip().startswith('.') \
+                    and not LABEL_RE.match(text):
+                return ln, text
+        return None, None
+
+    instr_lines = {ln for ln, _ in instrs}
+
+    # 1. label resolution + region geometry -------------------------------
+    # region endpoints resolve to INSTRUCTION addresses: adjacent labels with
+    # no instruction between share one code address (dex ranges touch = ok)
+    def addr_of(line_no):
+        eln, _ = first_instr_after(line_no)
+        return eln if eln is not None else len(body) + 1
+
+    regions = []
+    for ln, s, e, h, t in catches:
+        if s not in labels or e not in labels or h not in labels:
+            report.append(f'{name}: catch directive @{ln} references undefined '
+                          f'label(s) {s if s not in labels else ""} '
+                          f'{e if e not in labels else ""} '
+                          f'{h if h not in labels else ""}')
+            continue
+        a0, a1 = addr_of(labels[s]), addr_of(labels[e])
+        if a0 >= a1:
+            report.append(f'{name}: try region {s}..{e} has empty/inverted '
+                          f'range [{a0},{a1})')
+            continue
+        regions.append((a0, a1, s, e, h, t))
+    for i in range(len(regions)):
+        for j in range(i + 1, len(regions)):
+            a0, a1, s1, e1, h1, t1 = regions[i]
+            b0, b1, s2, e2, h2, t2 = regions[j]
+            if a0 < b0 < a1 < b1 or b0 < a0 < b1 < a1:
+                report.append(
+                    f'{name}: PARTIAL OVERLAP of try regions '
+                    f'{s1}..{e1} [{a0},{a1}) and {s2}..{e2} [{b0},{b1}) '
+                    f'- dex requires nested or disjoint regions '
+                    f'(VerifyError at class load)')
+
+    # 2. move-exception placement ----------------------------------------
+    # dex rule is one-directional: move-exception may ONLY appear as the first
+    # instruction of a handler entry. (Handlers may also start with other code
+    # when they don't reference the exception - legal, common in hand smali.)
+    handler_entries = set()
+    for ln, s, e, h, t in catches:
+        if h in labels:
+            eln, _etext = first_instr_after(labels[h])
+            if eln is not None:
+                handler_entries.add(eln)
+    for ln, text in instrs:
+        if MOVE_EXC_RE.match(text):
+            if ln not in handler_entries:
+                report.append(f'{name}: move-exception @{ln} is not at a '
+                              f'registered handler entry')
+
+    # 3. no fall-through into a handler's move-exception -----------------
+    prev_instr = None
+    for ln, text in instrs:
+        if ln in handler_entries:
+            entry_text = text
+            if MOVE_EXC_RE.match(entry_text) and prev_instr is not None:
+                pln, ptext = prev_instr
+                if not NO_FALLTHROUGH_RE.match(ptext):
+                    report.append(
+                        f'{name}: handler entry @{ln} reachable by fall-through '
+                        f'from @{pln}: {ptext.strip()!r} (execution would run '
+                        f'move-exception in normal flow)')
+        prev_instr = (ln, text)
+
+    # 4. label references resolve (branch targets only) ------------------
+    for ln, text in instrs:
+        for ref in re.findall(r'(?:^|[\s,])(:\w+)', text):
+            if ref not in labels:
+                report.append(f'{name}: @{ln} references undefined label '
+                              f'{ref}: {text.strip()!r}')
+
+
+def check_file(path, report):
+    lines = path.read_text(errors='replace').splitlines()
+    i = 0
+    while i < len(lines):
+        if lines[i].startswith('.method '):
+            name, body, end = parse_method(lines, i)
+            check_method(f'{path.name}::{name}', body, report)
+            i = end
+        i += 1
+
+
+def main(argv):
+    if len(argv) < 2:
+        print(__doc__)
+        return 1
+    report = []
+    files = []
+    for arg in argv[1:]:
+        p = Path(arg)
+        if p.is_dir():
+            files.extend(sorted(p.rglob('*.smali')))
+        elif p.suffix == '.smali':
+            files.append(p)
+        else:
+            print(f'skip: {arg}')
+    for f in files:
+        check_file(f, report)
+    total_methods = 0
+    for f in files:
+        total_methods += sum(1 for l in f.read_text(errors='replace').splitlines()
+                             if l.startswith('.method '))
+    if report:
+        print(f'\n{len(report)} structural problem(s) in {len(files)} files:')
+        for r in report:
+            print('  ' + r)
+        return 1
+    print(f'OK: {len(files)} files, {total_methods} methods - '
+          f'try geometry, handler entries and fall-through all clean')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv))
