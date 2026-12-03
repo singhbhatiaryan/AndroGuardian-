@@ -278,6 +278,16 @@ storage for the file payloads), `MANAGE_EXTERNAL_STORAGE`,
 first-open prompt list now includes notifications and the photo/video/audio
 grants. Verified in the built APK with an independent decoder.
 
+**Crash diagnostics:** the app now installs an uncaught-exception handler
+(`CrashApp`) that writes every fatal stack trace to logcat. If the app ever
+misbehaves, capture it with:
+
+```powershell
+adb logcat -d AndroidRuntime:E AndroRAT:E *:S
+```
+
+and paste the output — it names the exact exception and line.
+
 **Device smoke-test checklist** (report anything odd): install with no
 “older version” warning → accept all prompts on first open → `Got connection`
 + green pill → `deviceInfo` → `getSMS` / `getCallLogs` → `getFile` on an
