@@ -297,6 +297,18 @@ Alternatives:
 Read the “Understand the exposure” paragraph in the README before internet
 mode: the channel is plaintext and unauthenticated.
 
+**How long does a session last?** The APK itself never expires — the *tunnel*
+does. Free Pinggy = a 60-minute cap and a **new port every restart**, so after
+each expiry you must rebuild + reinstall the APK (the address is baked in).
+For uninterrupted, build-once use:
+
+* **bore on a friendly network** — no time limit, and pin the port with
+  `--tunnel-port 21000` → the address never changes and the device app
+  reconnects automatically after any tunnel restart;
+* **same Wi-Fi as the PC** — `--build -i <PC-LAN-IP> -p 8000`, no tunnel at all;
+* **Pinggy Pro token** — persistent address *and* port, no 60-minute cap
+  (`<token>+tcp@pro.pinggy.io`).
+
 ### 5.3 Web console
 
 **Opening it:** run any server command (`--build --tunnel ...` or
