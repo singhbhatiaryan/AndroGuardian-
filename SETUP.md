@@ -75,7 +75,11 @@ suite needs `pytest` only: `pip3 install pytest`.)
   * bore (internet mode): download
     [`bore-v0.6.0-x86_64-pc-windows-msvc.zip`](https://github.com/ekzhang/bore/releases),
     unzip `bore.exe` **into the AndroRAT folder** (the tool finds it there) or
-    anywhere on your PATH. Verify with `bore --version`.
+    anywhere on your PATH. Verify with `bore --version`. **If Windows Defender
+    blocks the download** (“Failed - Virus detected”), that is a false positive
+    on unsigned tunnel binaries — restore it from Windows Security →
+    Protection history (official releases only), or just use `--tunnel pinggy`
+    instead, which needs no download at all.
   * Run all commands in **PowerShell**. Every `python3 ...` in this guide is
     `python ...` on Windows.
 
