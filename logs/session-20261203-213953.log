@@ -1,0 +1,30 @@
+2026-12-03T21:39:53 [INFO] device: Hello there, welcome to reverse shell of FakePhone
+2026-12-03T21:39:53 [INFO] console: command sent: 'deviceInfo'
+2026-12-03T21:39:54 [INFO] device: ----
+Manufacturer: Acme
+Model: FakePhone
+----
+2026-12-03T21:39:54 [INFO] console: command sent: 'exit'
+2026-12-03T21:39:54 [INFO] session: operator closed the session (exit)
+2026-12-03T21:39:54 [INFO] device: Hello there, welcome to reverse shell of FakePhone
+2026-12-03T21:39:54 [INFO] console: command sent: 'camList'
+2026-12-03T21:39:54 [INFO] device: 0 -- Back Camera
+1 -- Front Camera
+2026-12-03T21:39:54 [INFO] console: command sent: 'exit'
+2026-12-03T21:39:54 [INFO] session: operator closed the session (exit)
+2026-12-03T21:39:55 [INFO] device: Hello there, welcome to reverse shell of FakePhone
+2026-12-03T21:39:55 [INFO] console: command sent: 'getClipData'
+2026-12-03T21:39:55 [INFO] device: 
+2026-12-03T21:39:55 [INFO] console: command sent: 'exit'
+2026-12-03T21:39:55 [INFO] session: operator closed the session (exit)
+2026-12-03T21:39:55 [INFO] device: Hello there, welcome to reverse shell of FakePhone
+2026-12-03T21:39:55 [INFO] console: command sent: 'takepic 0'
+2026-12-03T21:39:57 [INFO] device: IMAGE
+2026-12-03T21:39:57 [INFO] session: image saved to Dumps/Image_20261203-213957.jpg
+2026-12-03T21:39:57 [INFO] console: command sent: 'exit'
+2026-12-03T21:39:57 [INFO] session: operator closed the session (exit)
+2026-12-03T21:39:57 [INFO] device: Hello there, welcome to reverse shell of FakePhone
+2026-12-03T21:39:57 [INFO] console: command sent: 'getCallLogs'
+2026-12-03T21:39:58 [INFO] device: callLogs
+2026-12-03T21:39:58 [INFO] console: command sent: 'exit'
+2026-12-03T21:39:58 [INFO] session: operator closed the session (exit)
