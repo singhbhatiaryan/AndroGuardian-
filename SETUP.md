@@ -195,17 +195,44 @@ the IP/port in the app source as described in the README.)
 
 ### 4.3 Install on the device
 
-**Over USB (easiest):**
+**Prep (once per phone):**
 
-```bash
-adb devices                # phone must show up (accept the RSA prompt)
-adb install -r test.apk
+1. Enable Developer options: Settings → About phone → tap **Build number** 7
+   times (back button → **Developer options** now appears in Settings).
+2. Turn on **USB debugging** inside Developer options.
+3. Optional, for reliability: Settings → Apps → the app → **Battery →
+   Unrestricted** (OEM task killers otherwise kill the background service).
+
+**Over USB (easiest):** install adb if you don't have it
+(`winget install Google.PlatformTools`, reopen PowerShell), then:
+
+```powershell
+adb devices                    # phone must show up (accept the RSA prompt on the phone)
+adb install -r evil.apk
+adb shell monkey -p com.example.reverseshell2 1   # launch it once (it has a hidden icon!)
 ```
 
-**By hand:** copy `test.apk` to the phone (USB, cloud, whatever), open it,
-allow “install unknown apps” for your file manager, install, **open the app
-once** and grant the permission prompts (storage, microphone, camera as
-needed).
+**By hand:** copy `evil.apk` to the phone (USB cable drag-and-drop, cloud
+drive, messaging app…), tap it in the file manager, allow “install unknown
+apps” for that app when prompted, install.
+
+**Then, on the phone — the two gotchas:**
+
+* **The launcher icon is hidden by default.** Open the app right from the
+  installer's “Open” button (or use the `adb shell monkey` line above). If you
+  want a normal visible icon, rebuild with the `-icon` flag and reinstall.
+* **Open the app once and accept the permission prompts** (phone, SMS,
+  storage, camera, microphone as needed) — Android won't grant them
+  retroactively.
+
+**Keep the session alive:** the phone dials the tunnel endpoint that was baked
+in at build time. Keep the PowerShell (listener + tunnel) running while you
+test. If you stop it and come back later, Pinggy's free tier assigns a **new
+port** — rebuild the APK and reinstall it so the endpoint matches, then open
+the app again.
+
+**Verify:** the listener window prints `Got connection from ('…', …)` and the
+web console's status pill turns green.
 
 ---
 
