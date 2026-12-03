@@ -5,8 +5,16 @@ import argparse
 import sys
 
 from utils import (build, get_shell, stdOutput, is_valid_host,
-                   is_valid_port, ensure_dirs)
+                   is_valid_port, ensure_dirs, get_state)
 from tunnel import start_tunnel, TunnelError, DEFAULT_PROVIDER, PROVIDERS
+
+
+def _web_port(args):
+    try:
+        value = int(args.web_port)
+    except (TypeError, ValueError):
+        return 8787
+    return value if value > 0 else None
 
 
 def require_python():
@@ -37,6 +45,12 @@ def parse_args(argv=None):
     parser.add_argument('--tunnel-port', metavar="<Port>", type=str, default=None,
                         help='Pin the PUBLIC tunnel port (bore only) so the endpoint '
                              'baked into the APK survives tunnel restarts')
+    parser.add_argument('--web-port', metavar="<Port>", type=str, default="8787",
+                        help='Web console port (default 8787; 0 disables)')
+    parser.add_argument('--web-host', metavar="<Host>", type=str, default="127.0.0.1",
+                        help='Web console bind address (default 127.0.0.1)')
+    parser.add_argument('--web-token', metavar="<Token>", type=str, default=None,
+                        help='Require this token for the web console (?token=... or Bearer)')
     return parser.parse_args(argv)
 
 
@@ -75,9 +89,16 @@ def main(argv=None):
         print(stdOutput("info") + "\033[1mTunnel [%s] endpoint: %s:%d  ->  127.0.0.1:%s"
               % (tunnel.provider, tunnel.host, tunnel.port, local_port))
         try:
+            get_state().update(tunnel={
+                "provider": tunnel.provider,
+                "host": tunnel.host,
+                "port": tunnel.port,
+            })
             ok = build(tunnel.host, str(tunnel.port), args.output, icon)
             if ok:
-                get_shell("0.0.0.0", local_port)
+                get_shell("0.0.0.0", local_port,
+                          web_port=_web_port(args), web_host=args.web_host,
+                          web_token=args.web_token)
         finally:
             tunnel.stop()
         return
@@ -102,7 +123,9 @@ def main(argv=None):
             if not is_valid_port(args.port):
                 print(stdOutput("error") + "Port must be between 1 and 65535")
                 sys.exit(2)
-            get_shell(args.ip, args.port)
+            get_shell(args.ip, args.port,
+                      web_port=_web_port(args), web_host=args.web_host,
+                      web_token=args.web_token)
         else:
             print(stdOutput("error") + "Arguments Missing (-i and -p are required)")
             sys.exit(2)

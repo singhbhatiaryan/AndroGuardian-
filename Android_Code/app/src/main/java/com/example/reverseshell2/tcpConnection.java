@@ -219,6 +219,12 @@ public class tcpConnection extends AsyncTask<String, Void, Void> {
                 }
             } else if (line.equals("getMACAddress")) {
                 proto.send(ipAddr.getMACAddress(null));
+            } else if (line.equals("screenshot")) {
+                // marker first, payload follows from screenCapActivity
+                proto.sendAsync("screenshot");
+                Intent capIntent = new Intent(context, screenCapActivity.class);
+                capIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                context.startActivity(capIntent);
             } else {
                 proto.send("Unknown Command ");
             }
