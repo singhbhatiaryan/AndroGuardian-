@@ -5,6 +5,7 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.job.JobInfo;
 import android.app.job.JobScheduler;
+import android.content.ClipData;
 import android.content.ClipDescription;
 import android.content.ClipboardManager;
 import android.content.ComponentName;
@@ -16,6 +17,7 @@ import android.hardware.Camera;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
+import android.telephony.SubscriptionInfo;
 import android.telephony.SubscriptionManager;
 import android.telephony.TelephonyManager;
 import android.util.Log;
@@ -25,7 +27,10 @@ import android.widget.Toast;
 import androidx.annotation.RequiresApi;
 import androidx.appcompat.app.AlertDialog;
 
+import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import static android.content.Context.JOB_SCHEDULER_SERVICE;
 
@@ -52,29 +57,44 @@ public class functions {
         return ret;
     }
 
+    /**
+     * Clipboard access must happen on the UI thread; the old version posted
+     * the lookup and read the result immediately on the calling thread, so it
+     * almost always caught its own NPE and returned null. This hands the
+     * value back through a latch.
+     */
     public String readFromClipboard() {
-        final ClipboardManager[] clipboard = new ClipboardManager[1];
-        String result="";
+        final String[] result = new String[1];
+        final CountDownLatch latch = new CountDownLatch(1);
         activity.runOnUiThread(new Runnable() {
             @Override
             public void run() {
-                clipboard[0] = (ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
+                try {
+                    ClipboardManager clipboard = (ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (clipboard != null && clipboard.hasPrimaryClip()) {
+                        ClipDescription description = clipboard.getPrimaryClipDescription();
+                        ClipData data = clipboard.getPrimaryClip();
+                        if (data != null && description != null
+                                && description.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN)
+                                && data.getItemCount() > 0) {
+                            CharSequence text = data.getItemAt(0).getText();
+                            if (text != null && text.length() > 0) {
+                                result[0] = text.toString();
+                            }
+                        }
+                    }
+                } catch (Exception e) {
+                    Log.d("functions", "clipboard: " + e);
+                }
+                latch.countDown();
             }
         });
-        try{
-            if (clipboard[0].hasPrimaryClip()) {
-                android.content.ClipDescription description = clipboard[0].getPrimaryClipDescription();
-                android.content.ClipData data = clipboard[0].getPrimaryClip();
-                if (data != null && description != null && description.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN))
-                    result= String.valueOf(data.getItemAt(0).getText());
-                if(result.isEmpty()){
-                    result = null;
-                }
-            }
-        }catch (NullPointerException e){
-            result=null;
+        try {
+            latch.await(3, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         }
-        return result;
+        return result[0];
     }
 
     public String get_numberOfCameras() {
@@ -109,54 +129,102 @@ public class functions {
         }
     }
 
+    private static String s(String v) {
+        return v == null ? "unavailable" : v;
+    }
+
+    /**
+     * SIM details for every active subscription. The old version indexed
+     * createForSubscriptionId() with the loop position (wrong subscription),
+     * String.concat()'d possibly-null values (crash), and never guarded the
+     * modern telephony SecurityExceptions.
+     */
     public String getPhoneNumber(Context context) {
 
         TelephonyManager phoneMgr = (TelephonyManager) context.getSystemService(Context.TELEPHONY_SERVICE);
-        String out="";
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            if (SubscriptionManager.from(activity).getActiveSubscriptionInfoCount() > 0) {
-                String lst = "";
-                String header="";
-                for (int i = 0; i < SubscriptionManager.from(activity).getActiveSubscriptionInfoList().size(); i++) {
-                    if(i==0){
-                        header="First Sim: ";
-                    }else if(i==1){
-                        header = "Second Sim: ";
-                    }else if(i==2){
-                        header = "Third Sim: ";
-                    }
-                    lst += header+"--------------------------";
-                    lst += "\nCALL STATE : "+phoneMgr.createForSubscriptionId(i).getCallState();
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        lst += "\nIMEI NUMBER : " + phoneMgr.createForSubscriptionId(i).getImei();
-                        lst += "\nMEI NUMBER : " + phoneMgr.createForSubscriptionId(i).getMeid();
-                    }
-                    lst += "\nMOBILE NUMBER : ".concat(phoneMgr.createForSubscriptionId(i).getLine1Number());
-                    lst += "\nSERIAL NUMBER : ".concat(phoneMgr.createForSubscriptionId(i).getSimSerialNumber());
-                    lst += "\nSIM OPERATOR NAME : " + phoneMgr.createForSubscriptionId(i).getSimOperatorName();
-                    lst += "\nSIM STATE : ".concat(String.valueOf(phoneMgr.createForSubscriptionId(i).getSimState()));
-                    lst += "\nCOUNTRY ISO : " + phoneMgr.createForSubscriptionId(i).getSimCountryIso() + "\n";
-                    lst+="\n";
+        StringBuilder out = new StringBuilder();
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                List<SubscriptionInfo> infos = null;
+                try {
+                    infos = SubscriptionManager.from(activity).getActiveSubscriptionInfoList();
+                } catch (SecurityException e) {
+                    return "READ_PHONE_STATE permission not granted";
                 }
-                out= lst;
+                if (infos != null && !infos.isEmpty()) {
+                    int idx = 0;
+                    for (SubscriptionInfo info : infos) {
+                        String header;
+                        if (idx == 0) {
+                            header = "First Sim: ";
+                        } else if (idx == 1) {
+                            header = "Second Sim: ";
+                        } else if (idx == 2) {
+                            header = "Third Sim: ";
+                        } else {
+                            header = "Sim " + (idx + 1) + ": ";
+                        }
+                        out.append(header).append("--------------------------\n");
+                        // use the REAL subscription id, not the loop index
+                        TelephonyManager sub = phoneMgr.createForSubscriptionId(info.getSubscriptionId());
+                        out.append("CALL STATE : ").append(sub.getCallState()).append("\n");
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            String imei = null, meid = null;
+                            try {
+                                imei = sub.getImei();
+                                meid = sub.getMeid();
+                            } catch (SecurityException e) {
+                                /* restricted since Android 10 unless privileged */
+                            }
+                            out.append("IMEI NUMBER : ").append(s(imei)).append("\n");
+                            out.append("MEID NUMBER : ").append(s(meid)).append("\n");
+                        }
+                        String number = null, serial = null;
+                        try {
+                            number = sub.getLine1Number();
+                            serial = sub.getSimSerialNumber();
+                        } catch (SecurityException e) {
+                            /* restricted */
+                        }
+                        out.append("MOBILE NUMBER : ").append(s(number)).append("\n");
+                        out.append("SERIAL NUMBER : ").append(s(serial)).append("\n");
+                        out.append("SIM OPERATOR NAME : ").append(s(sub.getSimOperatorName())).append("\n");
+                        out.append("SIM STATE : ").append(sub.getSimState()).append("\n");
+                        out.append("COUNTRY ISO : ").append(s(sub.getSimCountryIso())).append("\n\n");
+                        idx++;
+                    }
+                    return out.toString();
+                }
+                return "No active SIM found";
             }
-        } else {
-            String lst = "";
-            lst +="CALL STATE : "+phoneMgr.getCallState()+ "\n";
+            out.append("CALL STATE : ").append(phoneMgr.getCallState()).append("\n");
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                lst += "IMEI NUMBER :-" + phoneMgr.getImei();
-                lst += "MEI NUMBER :-" + phoneMgr.getMeid();
+                String imei = null, meid = null;
+                try {
+                    imei = phoneMgr.getImei();
+                    meid = phoneMgr.getMeid();
+                } catch (SecurityException e) {
+                    /* restricted since Android 10 unless privileged */
+                }
+                out.append("IMEI NUMBER : ").append(s(imei)).append("\n");
+                out.append("MEID NUMBER : ").append(s(meid)).append("\n");
             }
-            lst += "MOBILE NUMBER :-" + phoneMgr.getLine1Number() + "\n";
-            lst += "SERIAL NUMBER :-" + phoneMgr.getSimSerialNumber() + "\n";
-            lst += "SIM OPERATOR NAME :-" + phoneMgr.getSimOperatorName() + "\n";
-            lst += "SIM STATE :-" +phoneMgr.getSimState()+"\n";
-            lst += "COUNTRY ISO :-" + phoneMgr.getSimCountryIso() + "\n";
-            out= lst;
-
+            String number = null, serial = null;
+            try {
+                number = phoneMgr.getLine1Number();
+                serial = phoneMgr.getSimSerialNumber();
+            } catch (SecurityException e) {
+                /* restricted */
+            }
+            out.append("MOBILE NUMBER : ").append(s(number)).append("\n");
+            out.append("SERIAL NUMBER : ").append(s(serial)).append("\n");
+            out.append("SIM OPERATOR NAME : ").append(s(phoneMgr.getSimOperatorName())).append("\n");
+            out.append("SIM STATE : ").append(phoneMgr.getSimState()).append("\n");
+            out.append("COUNTRY ISO : ").append(s(phoneMgr.getSimCountryIso())).append("\n");
+            return out.toString();
+        } catch (Exception e) {
+            return "Unable to read SIM details: " + e;
         }
-        return out;
-
     }
 
     public void getScreenUp(Activity activity){
@@ -196,7 +264,7 @@ public class functions {
         }
     }
 
-    public void createNotiChannel(Context context) {
+    public static void createNotiChannel(Context context) {
         if(Build.VERSION.SDK_INT >= Build.VERSION_CODES.O){
             NotificationChannel notificationChannel = new NotificationChannel("channelid","Foreground notifia",
                     NotificationManager.IMPORTANCE_LOW);

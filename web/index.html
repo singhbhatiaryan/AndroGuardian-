@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AndroRAT Console</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/app.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%236366f1'/%3E%3Cstop offset='1' stop-color='%2322d3ee'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='32' height='32' rx='8' fill='url(%23g)'/%3E%3Cpath d='M8 20l4-8 4 5 4-9 4 12' stroke='white' stroke-width='2.4' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+</head>
+<body>
+<div class="bg-orbs" aria-hidden="true"><div class="orb orb-a"></div><div class="orb orb-b"></div><div class="grid-overlay"></div></div>
+
+<header class="topbar">
+  <div class="brand">
+    <div class="brand-mark">
+      <svg viewBox="0 0 32 32" width="30" height="30"><defs><linearGradient id="bg1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6366f1"/><stop offset="1" stop-color="#22d3ee"/></linearGradient></defs><rect width="32" height="32" rx="9" fill="url(#bg1)"/><path d="M8 20l4-8 4 5 4-9 4 12" stroke="white" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </div>
+    <div class="brand-text">
+      <h1>AndroRAT <span>Console</span></h1>
+      <p class="brand-sub">operator control &amp; telemetry</p>
+    </div>
+  </div>
+
+  <div class="topbar-status">
+    <div class="status-pill" id="connPill" title="Session status">
+      <span class="pulse-dot" id="connDot"></span>
+      <span id="connText">listening</span>
+    </div>
+    <div class="chip" id="protoChip" title="Wire protocol">proto —</div>
+    <div class="chip" id="modelChip" title="Device model">device —</div>
+    <div class="chip chip-ghost" id="uptimeChip" title="Session uptime">00:00:00</div>
+  </div>
+</header>
+
+<nav class="tabs" id="tabs">
+  <button class="tab active" data-tab="overview"><svg viewBox="0 0 20 20"><path d="M3 10l7-7 7 7M5 8v8h4v-4h2v4h4V8"/></svg>Overview</button>
+  <button class="tab" data-tab="terminal"><svg viewBox="0 0 20 20"><rect x="2.5" y="3.5" width="15" height="13" rx="2"/><path d="M6 8l3 2.5L6 13M10.5 13h4"/></svg>Terminal</button>
+  <button class="tab" data-tab="logs"><svg viewBox="0 0 20 20"><path d="M4 4h12v12H4zM7 8h6M7 11h6"/></svg>Logs <span class="tab-badge" id="logBadge" hidden>0</span></button>
+  <button class="tab" data-tab="errors"><svg viewBox="0 0 20 20"><path d="M10 2l8 15H2zM10 8v4M10 14.5v.5"/></svg>Errors <span class="tab-badge tab-badge-err" id="errBadge" hidden>0</span></button>
+  <button class="tab" data-tab="dumps"><svg viewBox="0 0 20 20"><path d="M3 6h14v10H3zM3 6l2.5-2.5h9L17 6M10 8.5a2 2 0 100 4 2 2 0 000-4z"/></svg>Dumps</button>
+</nav>
+
+<main class="content">
+
+  <!-- ============================ OVERVIEW ============================ -->
+  <section class="panel active" id="panel-overview">
+    <div class="stat-grid">
+      <div class="stat-card">
+        <div class="stat-icon stat-icon-indigo"><svg viewBox="0 0 20 20"><path d="M10 2a4 4 0 014 4v1h1a2 2 0 012 2v7a2 2 0 01-2 2H5a2 2 0 01-2-2V9a2 2 0 012-2h1V6a4 4 0 014-4z"/></svg></div>
+        <div class="stat-body"><div class="stat-value" id="statCommands">0</div><div class="stat-label">commands sent</div></div>
+        <svg class="sparkline" id="sparkCommands" viewBox="0 0 100 28" preserveAspectRatio="none"></svg>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon stat-icon-cyan"><svg viewBox="0 0 20 20"><path d="M2 10h4l2-5 3 10 2-5h5"/></svg></div>
+        <div class="stat-body"><div class="stat-value" id="statMessages">0</div><div class="stat-label">device messages</div></div>
+        <svg class="sparkline" id="sparkMessages" viewBox="0 0 100 28" preserveAspectRatio="none"></svg>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon stat-icon-rose"><svg viewBox="0 0 20 20"><path d="M10 2l8 15H2zM10 8v4M10 14.5v.5"/></svg></div>
+        <div class="stat-body"><div class="stat-value" id="statErrors">0</div><div class="stat-label">errors tracked</div></div>
+        <svg class="sparkline" id="sparkErrors" viewBox="0 0 100 28" preserveAspectRatio="none"></svg>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon stat-icon-emerald"><svg viewBox="0 0 20 20"><path d="M3 6h14v10H3zM3 6l2.5-2.5h9L17 6"/></svg></div>
+        <div class="stat-body"><div class="stat-value" id="statDumps">0</div><div class="stat-label">dump files</div></div>
+        <svg class="sparkline" id="sparkDumps" viewBox="0 0 100 28" preserveAspectRatio="none"></svg>
+      </div>
+    </div>
+
+    <div class="two-col">
+      <div class="card">
+        <div class="card-head">
+          <h2>Quick commands</h2>
+          <span class="card-hint">one click &rarr; straight to the device</span>
+        </div>
+        <div class="cmd-grid" id="cmdGrid"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2>Session</h2>
+          <span class="card-hint" id="sessionHint">no device yet</span>
+        </div>
+        <div class="session-rows">
+          <div class="row"><span class="row-k">Listener</span><span class="row-v mono" id="rowListener">—</span></div>
+          <div class="row"><span class="row-k">Peer</span><span class="row-v mono" id="rowPeer">—</span></div>
+          <div class="row"><span class="row-k">Protocol</span><span class="row-v mono" id="rowProto">—</span></div>
+          <div class="row"><span class="row-k">Device</span><span class="row-v" id="rowModel">—</span></div>
+          <div class="row"><span class="row-k">Connected at</span><span class="row-v" id="rowConnectedAt">—</span></div>
+          <div class="row"><span class="row-k">Last activity</span><span class="row-v" id="rowLastAct">—</span></div>
+          <div class="row"><span class="row-k">Tunnel</span><span class="row-v mono" id="rowTunnel">—</span></div>
+        </div>
+        <div class="card-head card-head-sub">
+          <h3>Event flow</h3><span class="card-hint">last hour buckets</span>
+        </div>
+        <svg class="flowchart" id="flowChart" viewBox="0 0 320 90" preserveAspectRatio="none"></svg>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>Activity stream</h2>
+        <span class="card-hint">live &middot; newest at the bottom</span>
+      </div>
+      <div class="stream" id="overviewStream"></div>
+    </div>
+  </section>
+
+  <!-- ============================ TERMINAL ============================ -->
+  <section class="panel" id="panel-terminal">
+    <div class="card terminal-card">
+      <div class="card-head">
+        <h2>Interpreter</h2>
+        <div class="term-actions">
+          <button class="btn btn-ghost btn-sm" id="termClear">clear view</button>
+          <button class="btn btn-ghost btn-sm" id="termExport">export log</button>
+        </div>
+      </div>
+      <div class="terminal" id="terminal">
+        <div class="term-empty" id="termEmpty">
+          <svg viewBox="0 0 48 48" width="46" height="46"><rect x="4" y="8" width="40" height="32" rx="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 20l6 4-6 4M22 28h10" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
+          <p>Waiting for traffic&hellip;<br><span>send a command below once a device connects</span></p>
+        </div>
+      </div>
+      <div class="cmd-bar">
+        <span class="cmd-prompt">Interpreter:&#8202;/&gt;</span>
+        <input id="cmdInput" class="cmd-input mono" autocomplete="off" spellcheck="false"
+               placeholder="type a command — e.g. deviceInfo · getSMS inbox · shell · screenshot">
+        <button class="btn btn-primary" id="cmdSend">Send</button>
+      </div>
+      <div class="cmd-chips">
+        <button class="mini-chip" data-cmd="deviceInfo">deviceInfo</button>
+        <button class="mini-chip" data-cmd="getSMS inbox">getSMS inbox</button>
+        <button class="mini-chip" data-cmd="getCallLogs">getCallLogs</button>
+        <button class="mini-chip" data-cmd="getLocation">getLocation</button>
+        <button class="mini-chip" data-cmd="getIP">getIP</button>
+        <button class="mini-chip" data-cmd="getClipData">getClipData</button>
+        <button class="mini-chip" data-cmd="screenshot">screenshot</button>
+        <button class="mini-chip" data-cmd="exit">exit</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================ LOGS ============================ -->
+  <section class="panel" id="panel-logs">
+    <div class="card">
+      <div class="card-head">
+        <h2>Event log</h2>
+        <div class="log-tools">
+          <div class="seg" id="logLevelSeg">
+            <button class="seg-btn active" data-level="">all</button>
+            <button class="seg-btn" data-level="info">info</button>
+            <button class="seg-btn" data-level="warn">warn</button>
+            <button class="seg-btn" data-level="error">error</button>
+            <button class="seg-btn" data-level="debug">debug</button>
+          </div>
+          <input class="search" id="logSearch" placeholder="search logs…">
+          <button class="btn btn-ghost btn-sm" id="logRefresh">refresh</button>
+          <button class="btn btn-ghost btn-sm" id="logClear">clear</button>
+          <button class="btn btn-ghost btn-sm" id="logExport">export</button>
+        </div>
+      </div>
+      <div class="log-table" id="logTable"></div>
+    </div>
+  </section>
+
+  <!-- ============================ ERRORS ============================ -->
+  <section class="panel" id="panel-errors">
+    <div class="card">
+      <div class="card-head">
+        <h2>Issue tracker</h2>
+        <span class="card-hint">grouped warnings &amp; errors &middot; first/last seen</span>
+      </div>
+      <div class="err-list" id="errList"></div>
+    </div>
+  </section>
+
+  <!-- ============================ DUMPS ============================ -->
+  <section class="panel" id="panel-dumps">
+    <div class="card">
+      <div class="card-head">
+        <h2>Dump gallery</h2>
+        <div class="log-tools">
+          <div class="seg" id="dumpFilter">
+            <button class="seg-btn active" data-type="">all</button>
+            <button class="seg-btn" data-type="image">images</button>
+            <button class="seg-btn" data-type="audio">audio</button>
+            <button class="seg-btn" data-type="video">video</button>
+            <button class="seg-btn" data-type="text">text</button>
+          </div>
+          <button class="btn btn-ghost btn-sm" id="dumpRefresh">refresh</button>
+        </div>
+      </div>
+      <div class="dump-grid" id="dumpGrid"></div>
+    </div>
+  </section>
+</main>
+
+<div class="toasts" id="toasts"></div>
+
+<footer class="foot">
+  <span>AndroRAT console &middot; stdlib server &middot; logs persisted under <span class="mono">logs/</span></span>
+  <span class="foot-right" id="footClock">—</span>
+</footer>
+
+<script src="/static/app.js"></script>
+</body>
+</html>
