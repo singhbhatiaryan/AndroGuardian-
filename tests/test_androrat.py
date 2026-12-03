@@ -337,6 +337,22 @@ def test_find_binary_falls_back_to_working_dir(tmp_path, monkeypatch):
     assert _find_binary("definitely-missing") is None
 
 
+def test_find_java_uses_java_home(tmp_path, monkeypatch):
+    from utils import _find_java
+    monkeypatch.setattr("shutil.which", lambda name: None)
+    monkeypatch.setenv("JAVA_HOME", str(tmp_path))
+    exe = "java.exe" if os.name == "nt" else "java"
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    fake = bindir / exe
+    fake.write_text("")
+    assert _find_java() == str(fake)
+    monkeypatch.delenv("JAVA_HOME")
+    monkeypatch.setattr("glob.glob", lambda pattern: [])
+    monkeypatch.setattr("os.path.isfile", lambda p: False)
+    assert _find_java() is None
+
+
 def test_parse_bore_line():
     assert parse_bore_line("listening at bore.pub:41235\n") == ("bore.pub", "41235")
     assert parse_bore_line("2025-01-01 INFO starting") is None

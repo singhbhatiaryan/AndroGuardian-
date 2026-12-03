@@ -70,7 +70,11 @@ suite needs `pytest` only: `pip3 install pytest`.)
     Microsoft Store stub (“Python was not found…”). If that message appears,
     Python is not installed yet. Verify with `python --version`.
   * Java 8 (for the apktool build): `winget install EclipseAdoptium.Temurin.8.JDK`
-    (or https://adoptium.net → Temurin 8 MSI). Verify with `java -version`.
+    (or https://adoptium.net → Temurin 8 MSI). Verify with `java -version`
+    (single dash — Java 8 does not accept `--version`). **If `java` is “not
+    recognized” right after installing**, the silent MSI skipped the PATH step —
+    the AndroRAT build finds Temurin automatically, or fix it permanently with:
+    `winget install --id EclipseAdoptium.Temurin.8.JDK --force --override '/quiet ADDLOCAL=FeatureMain,FeatureEnvironment,FeatureJavaHome'`
   * git: `winget install Git.Git` (or https://git-scm.com/download/win)
   * bore (internet mode): install it straight into the project folder —
     open PowerShell **in the AndroRAT folder** and run:
@@ -333,7 +337,8 @@ Typed at `Interpreter:/>` (or the web console command bar):
 | Symptom | Cause | Fix |
 |---|---|---|
 | `Python was not found; run without arguments to install from the Microsoft Store` (Windows) | Python not installed; `python3` is only a Store stub | install Python (`winget install Python.Python.3.12`), then use `python` not `python3` |
-| `Java not installed or found` | no `java` on PATH | install Java 8 (section 1.1), reopen the terminal |
+| `Java not installed or found` | no `java` anywhere | install Java 8 (section 1.1); the build auto-finds Temurin/Java/Zulu/Android-Studio installs even when PATH misses them |
+| `java` is “not recognized” right after `winget install EclipseAdoptium.Temurin.8.JDK` | silent MSI skipped the PATH feature | nothing to do for AndroRAT (it auto-finds it); to fix `java` in every terminal: rerun `winget install --id EclipseAdoptium.Temurin.8.JDK --force --override '/quiet ADDLOCAL=FeatureMain,FeatureEnvironment,FeatureJavaHome'` and reopen PowerShell |
 | `Port must be between 1 and 65535` | missing/bad `-p` | pass `-p 8000` etc. |
 | `Address already in use` | port busy | other `-p`, or stop the old run (`Ctrl+C`) |
 | `Building Failed` / `Signing Failed` | Java too old/new or truncated jars | use Java 8; verify jar checksums (README) |
