@@ -353,6 +353,16 @@ def test_find_java_uses_java_home(tmp_path, monkeypatch):
     assert _find_java() is None
 
 
+def test_tunnel_connect_failure_hint():
+    from tunnel import _start_and_parse, TunnelError
+    cmd = [sys.executable, "-c",
+           "print('Error: could not connect to bore.pub:7835'); print('Caused by: timed out')"]
+    with pytest.raises(TunnelError) as err:
+        _start_and_parse(cmd, lambda line: None, "bore", timeout=5)
+    assert "pinggy" in str(err.value)
+    assert "blocking" in str(err.value)
+
+
 def test_parse_bore_line():
     assert parse_bore_line("listening at bore.pub:41235\n") == ("bore.pub", "41235")
     assert parse_bore_line("2025-01-01 INFO starting") is None

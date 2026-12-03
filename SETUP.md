@@ -349,6 +349,9 @@ Typed at `Interpreter:/>` (or the web console command bar):
 | `startAudio` refuses | Android < 8 | expected; the app says so |
 | No audio/video file after `stopAudio`/`stopVideo` | OEM task killers / screen off | keep the screen on; whitelist the app in the OEM battery manager (Xiaomi/Huawei/Oppo/…) |
 | Web console won’t load | bound to `127.0.0.1`, accessed remotely | `--web-host 0.0.0.0 --web-token <secret>` and use `?token=` |
+| `pyngrok not found` / `Run pip3 install -r requirements.txt` | outdated checkout from before the overhaul | `git pull` — the current server is stdlib-only and ngrok support is gone (see the Tunnels section) |
+| `bore did not report an endpoint ... could not connect to bore.pub:7835 ... timed out` | firewall/ISP blocking bore's control port (7835 outbound) | use `--tunnel pinggy` (ssh on port 443, rarely blocked), try another network (mobile hotspot is a quick test), or a different `--tunnel-port` |
+| Tunnel: `Failed - Virus detected` on `bore-*.zip` (Windows) | Defender false positive on unsigned tunnel binaries | Windows Security → Virus & threat protection → **Protection history** → the blocked item → **Actions → Restore** (official `ekzhang/bore` releases only), or skip the download with `--tunnel pinggy` |
 | Tunnel: `port already in use` (bore) | pinned public port taken | pick another `--tunnel-port` and rebuild |
 | Tunnel: device worked, then died | pinggy’s 60-minute limit | expected on pinggy; switch to bore |
 | `putfile`/`getfile` fail on huge files | device-side size guard | expected; the message says so |

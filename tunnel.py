@@ -100,8 +100,15 @@ def _start_and_parse(command, parse, provider, timeout=30):
     if not endpoint:
         proc.terminate()
         tail = "".join(collected[-20:])
-        raise TunnelError("%s did not report an endpoint within %ds. Output:\n%s"
-                          % (provider, timeout, tail))
+        hint = ""
+        lowered = tail.lower()
+        if "timed out" in lowered or "could not connect" in lowered or "refused" in lowered:
+            hint = ("\nHint: the tunnel's control port could not be reached -- a firewall "
+                    "or ISP is likely blocking it. Try `--tunnel pinggy` (ssh on port 443, "
+                    "rarely blocked), another network (e.g. mobile hotspot), or a different "
+                    "pinned --tunnel-port.")
+        raise TunnelError("%s did not report an endpoint within %ds. Output:\n%s%s"
+                          % (provider, timeout, tail, hint))
     host, port = endpoint
     return Tunnel(provider, proc, host, port, command)
 
