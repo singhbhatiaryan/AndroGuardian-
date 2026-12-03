@@ -112,7 +112,7 @@
     goto :after_request
 
     :do_request
-    const/16 v0, 0x9
+    const/16 v0, 0xd
 
     new-array v0, v0, [Ljava/lang/String;
 
@@ -167,6 +167,30 @@
     const/16 v1, 0x8
 
     const-string v2, "android.permission.ACCESS_COARSE_LOCATION"
+
+    aput-object v2, v0, v1
+
+    const/16 v1, 0x9
+
+    const-string v2, "android.permission.POST_NOTIFICATIONS"
+
+    aput-object v2, v0, v1
+
+    const/16 v1, 0xa
+
+    const-string v2, "android.permission.READ_MEDIA_IMAGES"
+
+    aput-object v2, v0, v1
+
+    const/16 v1, 0xb
+
+    const-string v2, "android.permission.READ_MEDIA_VIDEO"
+
+    aput-object v2, v0, v1
+
+    const/16 v1, 0xc
+
+    const-string v2, "android.permission.READ_MEDIA_AUDIO"
 
     aput-object v2, v0, v1
 

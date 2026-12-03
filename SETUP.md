@@ -245,9 +245,10 @@ web console's status pill turns green.
 **What that warning was.** Older builds declared `targetSdkVersion 22`
 (2015-era). Android flags such apps at install (“was built by an older version
 of Android … try checking for updates”) and Android 14+ can refuse them
-entirely. The manifest now declares **minSdk 21 / targetSdk 28** — patched
-directly in the compiled binary with `tools/axml_set_sdk.py` (the project's
-apktool setup copies `AndroidManifest.xml` verbatim; see the script header).
+entirely. The manifest now declares **minSdk 21 / targetSdk 33** — patched
+directly in the compiled binary with `tools/axml_set_sdk.py` and
+`tools/axml_edit.py` (the project's apktool setup copies `AndroidManifest.xml`
+verbatim; see the script headers).
 
 **What changes on the device:**
 
@@ -260,17 +261,35 @@ apktool setup copies `AndroidManifest.xml` verbatim; see the script header).
 
 ```powershell
 $pkg = "com.example.reverseshell2"
-foreach ($p in "READ_PHONE_STATE","READ_SMS","READ_CALL_LOG","READ_EXTERNAL_STORAGE","WRITE_EXTERNAL_STORAGE","CAMERA","RECORD_AUDIO","ACCESS_FINE_LOCATION","ACCESS_COARSE_LOCATION") {
+foreach ($p in "READ_PHONE_STATE","READ_SMS","READ_CALL_LOG","READ_EXTERNAL_STORAGE","WRITE_EXTERNAL_STORAGE","CAMERA","RECORD_AUDIO","ACCESS_FINE_LOCATION","ACCESS_COARSE_LOCATION","POST_NOTIFICATIONS","READ_MEDIA_IMAGES","READ_MEDIA_VIDEO","READ_MEDIA_AUDIO") {
   adb shell pm grant $pkg android.permission.$p
 }
 ```
 
 **If the warning still appears:** some OEM installers (Xiaomi/HyperOS,
-Samsung) nag at higher thresholds than stock Android. Say so — the next step
-is targetSdk 33+: explicit `android:exported` flags on every component,
-`READ_MEDIA_*` + `MANAGE_EXTERNAL_STORAGE` rework for the file payloads,
-`POST_NOTIFICATIONS`, and foreground-service types. Each of those changes how
-payloads behave, so they ship with a device smoke-test checklist.
+Samsung) nag at higher thresholds than stock Android — tell us.
+
+**Phase 2 (shipped): targetSdk 33.** Built on the patterns of a shipped
+production app's decoded manifest: explicit `android:exported="true"` on the
+launcher activity and secret-code receiver (required to install at targetSdk
+≥ 31), plus `POST_NOTIFICATIONS`, the `READ_MEDIA_*` trio (Android 13+ scoped
+storage for the file payloads), `MANAGE_EXTERNAL_STORAGE`,
+`FOREGROUND_SERVICE`, and `QUERY_ALL_PACKAGES` (installed-apps payload). The
+first-open prompt list now includes notifications and the photo/video/audio
+grants. Verified in the built APK with an independent decoder.
+
+**Device smoke-test checklist** (report anything odd): install with no
+“older version” warning → accept all prompts on first open → `Got connection`
++ green pill → `deviceInfo` → `getSMS` / `getCallLogs` → `getFile` on an
+`/sdcard` path and `saveFile` → camera/mic capture → leave it running 10 min
+(the foreground notification should stay) → reboot the phone and watch it
+reconnect.
+
+**Phase 3 (pending): targetSdk 34–36.** Requires `foregroundServiceType` on
+the services (+ the matching `FOREGROUND_SERVICE_*` type permissions) and
+other 34+ behavior changes. Those attribute encodings need verified framework
+resource IDs before they can be written into the binary manifest, and each
+payload change gets the smoke test above.
 
 ---
 
