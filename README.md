@@ -107,6 +107,10 @@ from the tunnel). That migration is the top roadmap item.
 
 ### `build` mode
 
+The apktool path builds from `Compiled_apk/` — a legacy decompiled-APK smali
+snapshot kept in manual sync with the fixed sources in `Android_Code/` (see
+the TODO below for regenerating it wholesale).
+
 ```
 Usage:
   python3 androRAT.py --build --tunnel [bore|pinggy] [flags]
@@ -324,6 +328,10 @@ Generated build output (`Compiled_apk/build/`, `Android_Code/app/release/`,
 * Move the transport to HTTPS/Websocket (enables zrok/Cloudflare free tiers and encrypts the channel)
 * Authenticated sessions (pre-shared key handshake)
 * Raise targetSdk towards 33+ (needs a full background-execution rework)
+* Regenerate the `Compiled_apk` smali snapshot from the fixed sources (it is
+  manually patched to match `Android_Code/`; on a dev machine run
+  `./gradlew :app:assembleDebug`, then `java -jar Jar_utils/apktool.jar d app-debug.apk`
+  and replace the `Compiled_apk` smali tree with the output)
 * Set up multi client
 
 ## License
