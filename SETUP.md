@@ -72,14 +72,22 @@ suite needs `pytest` only: `pip3 install pytest`.)
   * Java 8 (for the apktool build): `winget install EclipseAdoptium.Temurin.8.JDK`
     (or https://adoptium.net → Temurin 8 MSI). Verify with `java -version`.
   * git: `winget install Git.Git` (or https://git-scm.com/download/win)
-  * bore (internet mode): download
-    [`bore-v0.6.0-x86_64-pc-windows-msvc.zip`](https://github.com/ekzhang/bore/releases),
-    unzip `bore.exe` **into the AndroRAT folder** (the tool finds it there) or
-    anywhere on your PATH. Verify with `bore --version`. **If Windows Defender
-    blocks the download** (“Failed - Virus detected”), that is a false positive
-    on unsigned tunnel binaries — restore it from Windows Security →
-    Protection history (official releases only), or just use `--tunnel pinggy`
-    instead, which needs no download at all.
+  * bore (internet mode): install it straight into the project folder —
+    open PowerShell **in the AndroRAT folder** and run:
+    ```powershell
+    curl.exe -L -o bore.zip https://github.com/ekzhang/bore/releases/download/v0.6.0/bore-v0.6.0-x86_64-pc-windows-msvc.zip
+    tar -xf bore.zip
+    del bore.zip
+    .\bore.exe --version
+    ```
+    (Both `curl.exe` and `tar` are built into Windows 10.) The tool finds
+    `bore.exe` next to the project — no PATH editing needed. **If Windows
+    Defender quarantines it** (“Virus detected”), that is a false positive on
+    unsigned tunnel binaries — restore it from Windows Security →
+    Protection history (official releases only), or temporarily exclude the
+    folder from an **admin** PowerShell:
+    `Add-MpPreference -ExclusionPath "C:\Users\admin\AndroRAT"` — or skip the
+    download entirely with `--tunnel pinggy`, which needs no extra files.
   * Run all commands in **PowerShell**. Every `python3 ...` in this guide is
     `python ...` on Windows.
 
