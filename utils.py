@@ -3,12 +3,14 @@
 
 import base64
 import binascii
+import glob
 import os
 import pathlib
 import platform
 import queue
 import re
 import select
+import shutil
 import socket
 import subprocess
 import sys
@@ -926,6 +928,39 @@ def validate_patched_config(smali_text, ip, port, flag):
         raise ValueError("patched config does not carry the requested icon flag")
 
 
+def _find_java():
+    """Locate a java executable: PATH, JAVA_HOME, then common install dirs.
+
+    winget's silent Temurin MSI installs Java without the 'Add to PATH'
+    feature -- on Windows we look in the usual places before giving up.
+    """
+    found = shutil.which("java")
+    if found:
+        return found
+    exe = "java.exe" if os.name == "nt" else "java"
+    candidates = []
+    java_home = os.environ.get("JAVA_HOME")
+    if java_home:
+        candidates.append(os.path.join(java_home, "bin", exe))
+    patterns = []
+    if os.name == "nt":
+        for root in (os.environ.get("ProgramFiles") or r"C:\Program Files",
+                     os.environ.get("ProgramFiles(x86)") or r"C:\Program Files (x86)"):
+            for vendor in ("Eclipse Adoptium", "Java", "Amazon Corretto", "Zulu"):
+                patterns.append(os.path.join(root, vendor, "*", "bin", exe))
+            patterns.append(os.path.join(root, "Android", "Android Studio", "jbr", "bin", exe))
+    else:
+        patterns += ["/usr/lib/jvm/*/bin/" + exe,
+                     "/Library/Java/JavaVirtualMachines/*/Contents/Home/bin/" + exe]
+    for pattern in patterns:
+        for hit in sorted(glob.glob(pattern), reverse=True):
+            candidates.append(hit)
+    for path in candidates:
+        if os.path.isfile(path):
+            return path
+    return None
+
+
 def build(ip, port, output, icon=None):
     """Patch config.smali, build + sign the APK, restore the tree afterwards.
 
@@ -955,9 +990,14 @@ def build(ip, port, output, icon=None):
         log.exception("build", e)
         sys.exit(1)
 
-    java_version = execute(["java", "-version"])
+    java = _find_java()
+    if not java:
+        print(stdOutput("error") + "Java not installed or found. Install Temurin 8 "
+              "(Windows: winget install EclipseAdoptium.Temurin.8.JDK)")
+        sys.exit(1)
+    java_version = execute([java, "-version"])
     if java_version.returncode:
-        print(stdOutput("error") + "Java not installed or found")
+        print(stdOutput("error") + "Java found at %s but 'java -version' failed" % java)
         sys.exit(1)
 
     try:
@@ -966,7 +1006,7 @@ def build(ip, port, output, icon=None):
         print(stdOutput("info") + "\033[0mGenerating APK  (\033[1m%s:%s\033[0m)" % (ip, port))
         que = queue.Queue()
         t = threading.Thread(target=executeCMD,
-                             args=[["java", "-jar", os.path.join("Jar_utils", "apktool.jar"),
+                             args=[[java, "-jar", os.path.join("Jar_utils", "apktool.jar"),
                                     "b", "Compiled_apk", "-o", outFileName], que])
         t.start()
         while t.is_alive():
@@ -982,7 +1022,7 @@ def build(ip, port, output, icon=None):
         print(stdOutput("success") + "Successfully apk built in \033[1m\033[32m" + getpwd(outFileName) + "\033[0m")
         print(stdOutput("info") + "\033[0mSigning the apk")
         t = threading.Thread(target=executeCMD,
-                             args=[["java", "-jar", os.path.join("Jar_utils", "sign.jar"),
+                             args=[[java, "-jar", os.path.join("Jar_utils", "sign.jar"),
                                     "-a", outFileName, "--overwrite"], que])
         t.start()
         while t.is_alive():
