@@ -25,10 +25,11 @@ AndroRAT is a tool designed to give the control of the android system remotely a
 
 | Android | Status |
 |---|---|
-| 4.1 – 5.x (API 16–22) | Works as originally designed (install-time permissions) |
-| 6.0 – 9.0 (API 23–28) | Works; permission dialog appears at first launch (runtime permissions) |
+| 4.x (API 16–19) | No longer installable — `minSdkVersion` is now 21 |
+| 5.0 – 5.1 (API 21–22) | Works as originally designed (install-time permissions) |
+| 6.0 – 9.0 (API 23–28) | Works; permission prompts appear at first launch (runtime permissions) |
 | 10 – 13 (API 29–33) | Works with OS-level limits (below) |
-| 14 – 15+ (API 34–35) | Installs (targetSdk 25 clears the API-23 install floor); same OS-level limits |
+| 14 – 16+ (API 34+) | `targetSdkVersion 28` clears the Android 14 install floor and the stock "older version of Android" warning; same OS-level limits |
 
 OS-level limits on modern devices (not fixable in app code):
 

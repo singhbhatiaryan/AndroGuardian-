@@ -240,6 +240,38 @@ open the app again.
 **Verify:** the listener window prints `Got connection from ('…', …)` and the
 web console's status pill turns green.
 
+### 4.4 Modern Android: the “older version” warning & permissions
+
+**What that warning was.** Older builds declared `targetSdkVersion 22`
+(2015-era). Android flags such apps at install (“was built by an older version
+of Android … try checking for updates”) and Android 14+ can refuse them
+entirely. The manifest now declares **minSdk 21 / targetSdk 28** — patched
+directly in the compiled binary with `tools/axml_set_sdk.py` (the project's
+apktool setup copies `AndroidManifest.xml` verbatim; see the script header).
+
+**What changes on the device:**
+
+* the install warning should be gone on stock Android;
+* the app now asks for its **runtime permissions the first time you open it**
+  (targetSdk ≥ 23 switches Android from install-time grants to runtime prompts)
+  — accept them and it behaves exactly as before.
+
+**Hands-free alternative (pre-grant over adb):**
+
+```powershell
+$pkg = "com.example.reverseshell2"
+foreach ($p in "READ_PHONE_STATE","READ_SMS","READ_CALL_LOG","READ_EXTERNAL_STORAGE","WRITE_EXTERNAL_STORAGE","CAMERA","RECORD_AUDIO","ACCESS_FINE_LOCATION","ACCESS_COARSE_LOCATION") {
+  adb shell pm grant $pkg android.permission.$p
+}
+```
+
+**If the warning still appears:** some OEM installers (Xiaomi/HyperOS,
+Samsung) nag at higher thresholds than stock Android. Say so — the next step
+is targetSdk 33+: explicit `android:exported` flags on every component,
+`READ_MEDIA_*` + `MANAGE_EXTERNAL_STORAGE` rework for the file payloads,
+`POST_NOTIFICATIONS`, and foreground-service types. Each of those changes how
+payloads behave, so they ship with a device smoke-test checklist.
+
 ---
 
 ## 5. Run a session
