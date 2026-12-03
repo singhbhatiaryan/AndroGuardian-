@@ -63,11 +63,21 @@ suite needs `pytest` only: `pip3 install pytest`.)
   brew install --cask temurin@8      # Java 8
   ```
 * **Windows**
-  * Python: https://www.python.org/downloads/ — tick **“Add python.exe to PATH”**.
-  * Java 8: https://adoptium.net/releases (Temurin 8 JDK, Windows x64 `.msi`).
-  * git: https://git-scm.com/download/win
-  * Run all commands in **PowerShell** or **Command Prompt**. If `python3` is
-    not recognized, use `python` instead.
+  * Python: open **PowerShell** and run `winget install Python.Python.3.12`
+    (or grab the installer from https://www.python.org/downloads/ — tick
+    **“Add python.exe to PATH”**).
+  * **Use `python`, not `python3`** — on Windows, `python3` is only a
+    Microsoft Store stub (“Python was not found…”). If that message appears,
+    Python is not installed yet. Verify with `python --version`.
+  * Java 8 (for the apktool build): `winget install EclipseAdoptium.Temurin.8.JDK`
+    (or https://adoptium.net → Temurin 8 MSI). Verify with `java -version`.
+  * git: `winget install Git.Git` (or https://git-scm.com/download/win)
+  * bore (internet mode): download
+    [`bore-v0.6.0-x86_64-pc-windows-msvc.zip`](https://github.com/ekzhang/bore/releases),
+    unzip `bore.exe` **into the AndroRAT folder** (the tool finds it there) or
+    anywhere on your PATH. Verify with `bore --version`.
+  * Run all commands in **PowerShell**. Every `python3 ...` in this guide is
+    `python ...` on Windows.
 
 ### 1.2 The test device
 
@@ -310,6 +320,7 @@ Typed at `Interpreter:/>` (or the web console command bar):
 
 | Symptom | Cause | Fix |
 |---|---|---|
+| `Python was not found; run without arguments to install from the Microsoft Store` (Windows) | Python not installed; `python3` is only a Store stub | install Python (`winget install Python.Python.3.12`), then use `python` not `python3` |
 | `Java not installed or found` | no `java` on PATH | install Java 8 (section 1.1), reopen the terminal |
 | `Port must be between 1 and 65535` | missing/bad `-p` | pass `-p 8000` etc. |
 | `Address already in use` | port busy | other `-p`, or stop the old run (`Ctrl+C`) |
