@@ -281,3 +281,14 @@ def test_command_queue_feeds_next_command(tmp_path, monkeypatch):
     utils.get_log = lambda: EventLog(logdir=str(tmp_path / "logs"))
     utils.COMMAND_QUEUE.put("deviceInfo")
     assert utils._next_command().strip() == "deviceInfo"
+
+
+def test_console_survives_aborted_connections(console):
+    base = "http://127.0.0.1:%d" % console["server"].port
+    # clients that connect and vanish mid-request (browser preconnects)
+    for _ in range(3):
+        s = socket.create_connection(("127.0.0.1", console["server"].port), timeout=5)
+        s.sendall(b"GET / HTTP/1.1\r\n")
+        s.close()
+    status, body = _get(base + "/api/state")
+    assert status == 200
