@@ -47,9 +47,12 @@ OS-level limits on modern devices (not fixable in app code):
 
 ## Installation
 ```
-git clone https://github.com/karma9874/AndroRAT.git
+git clone https://github.com/singhbhatiaryan/AndroRAT.git
 cd AndroRAT
 ```
+> This repository (`singhbhatiaryan/AndroRAT`) is the maintained, updated fork —
+> clone **this** one, not the old upstream.
+
 There is nothing to `pip install` — the server is stdlib-only now.
 
 #### Note: 
