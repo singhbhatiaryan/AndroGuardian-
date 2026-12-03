@@ -45,6 +45,9 @@ def parse_args(argv=None):
     parser.add_argument('--tunnel-port', metavar="<Port>", type=str, default=None,
                         help='Pin the PUBLIC tunnel port (bore only) so the endpoint '
                              'baked into the APK survives tunnel restarts')
+    parser.add_argument('--tunnel-token', metavar="<Token>", type=str, default=None,
+                        help='Pinggy access token (dashboard -> Manage Tokens): logs the '
+                             'tunnel in as you and removes the ssh password prompt')
     parser.add_argument('--web-port', metavar="<Port>", type=str, default="8787",
                         help='Web console port (default 8787; 0 disables)')
     parser.add_argument('--web-host', metavar="<Host>", type=str, default="127.0.0.1",
@@ -82,7 +85,8 @@ def main(argv=None):
                 sys.exit(2)
             remote_port = args.tunnel_port
         try:
-            tunnel = start_tunnel(args.tunnel, local_port, remote_port=remote_port)
+            tunnel = start_tunnel(args.tunnel, local_port, remote_port=remote_port,
+                                  token=args.tunnel_token)
         except TunnelError as e:
             print(stdOutput("error") + str(e))
             sys.exit(1)

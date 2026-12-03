@@ -353,6 +353,29 @@ def test_find_java_uses_java_home(tmp_path, monkeypatch):
     assert _find_java() is None
 
 
+def test_pinggy_command_token_and_anonymous():
+    from tunnel import _pinggy_command
+    anon = _pinggy_command(8000)
+    assert anon[-1] == "tcp@free.pinggy.io"
+    assert "0:localhost:8000" in anon
+    tok = _pinggy_command(8000, token="SEKRIT")
+    assert tok[-1] == "SEKRIT+tcp@free.pinggy.io"
+    assert "PreferredAuthentications=password,keyboard-interactive" in tok
+
+
+def test_start_parse_reports_password_prompt():
+    from tunnel import _start_and_parse, TunnelError
+    seen = []
+    cmd = [sys.executable, "-c",
+           "print('tcp@free.pinggy.io\\'s password: ', end='', flush=True); "
+           "import time; time.sleep(0.3); print('Permission denied')"]
+    with pytest.raises(TunnelError) as err:
+        _start_and_parse(cmd, lambda line: None, "pinggy", timeout=6,
+                         on_prompt=lambda: seen.append(True))
+    assert seen == [True]
+    assert "type any password" in str(err.value)
+
+
 def test_tunnel_connect_failure_hint():
     from tunnel import _start_and_parse, TunnelError
     cmd = [sys.executable, "-c",

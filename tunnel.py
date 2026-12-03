@@ -27,10 +27,13 @@ endpoint out of the process output.
 """
 
 import os
+import queue
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
+import threading
 import time
 
 
@@ -78,28 +81,59 @@ class Tunnel:
         return self.process.poll() is None
 
 
-def _start_and_parse(command, parse, provider, timeout=30):
+def _start_and_parse(command, parse, provider, timeout=30, env=None, on_prompt=None):
     try:
         proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                universal_newlines=True, bufsize=1)
+                                universal_newlines=True, bufsize=1, env=env)
     except FileNotFoundError:
         raise TunnelError("%s binary not found (tried: %s)" % (provider, " ".join(command)))
+    out_q = queue.Queue()
+
+    def _reader():
+        try:
+            while True:
+                chunk = proc.stdout.read(1)
+                if not chunk:
+                    break
+                out_q.put(chunk)
+        finally:
+            out_q.put(None)
+
+    threading.Thread(target=_reader, daemon=True).start()
+
     endpoint = None
     deadline = time.monotonic() + timeout
-    collected = []
+    buffer = ""
+    lines = []
+    prompt_seen = False
     while time.monotonic() < deadline:
-        line = proc.stdout.readline()
-        if line == "":
+        try:
+            chunk = out_q.get(timeout=0.2)
+        except queue.Empty:
             if proc.poll() is not None:
                 break
             continue
-        collected.append(line)
-        endpoint = parse(line)
+        if chunk is None:
+            break
+        buffer += chunk
+        if not prompt_seen and "password:" in buffer.lower():
+            # the provider is asking for a password the operator must type
+            prompt_seen = True
+            if on_prompt:
+                on_prompt()
+        while "\n" in buffer:
+            line, buffer = buffer.split("\n", 1)
+            lines.append(line)
+            endpoint = parse(line)
+            if endpoint:
+                break
         if endpoint:
             break
+    if not endpoint and buffer:
+        endpoint = parse(buffer)
     if not endpoint:
         proc.terminate()
-        tail = "".join(collected[-20:])
+        tail = "".join((lines + [buffer])[-20:])
         hint = ""
         lowered = tail.lower()
         if "timed out" in lowered or "could not connect" in lowered or "refused" in lowered:
@@ -107,6 +141,10 @@ def _start_and_parse(command, parse, provider, timeout=30):
                     "or ISP is likely blocking it. Try `--tunnel pinggy` (ssh on port 443, "
                     "rarely blocked), another network (e.g. mobile hotspot), or a different "
                     "pinned --tunnel-port.")
+        elif "permission denied" in lowered or "password:" in lowered:
+            hint = ("\nHint: the ssh login did not go through. If a password prompt appeared, "
+                    "type any password (e.g. `pinggy`) and press Enter -- with a Pinggy token "
+                    "there is no prompt at all (`--tunnel-token`). See SETUP.md section 5.2.")
         raise TunnelError("%s did not report an endpoint within %ds. Output:\n%s%s"
                           % (provider, timeout, tail, hint))
     host, port = endpoint
@@ -146,16 +184,42 @@ def parse_pinggy_line(line):
     return (m.group(1), m.group(2)) if m else None
 
 
-def start_pinggy(local_port):
-    binary = _find_binary("ssh")
-    if not binary:
+def _pinggy_command(local_port, token=None):
+    """ssh target: anonymous `tcp@free.pinggy.io`, or `<token>+tcp@` when a
+    Pinggy access token is supplied (dashboard -> Manage Tokens)."""
+    user = ("%s+tcp" % token) if token else "tcp"
+    return ["ssh", "-p", "443",
+            "-o", "StrictHostKeyChecking=no",
+            "-o", "ServerAliveInterval=30",
+            "-o", "PreferredAuthentications=password,keyboard-interactive",
+            "-R", "0:localhost:%d" % int(local_port),
+            "%s@free.pinggy.io" % user]
+
+
+def _pinggy_password_hint():
+    print("\n[pinggy] ssh is asking for a password: type anything (e.g. `pinggy`) "
+          "and press Enter -- the free tunnel does not verify it. "
+          "(Or skip the prompt entirely with `--tunnel-token <TOKEN>`.)")
+
+
+def start_pinggy(local_port, token=None):
+    if not _find_binary("ssh"):
         raise TunnelError("ssh not found on PATH (needed for the Pinggy tunnel)")
-    command = [binary, "-p", "443",
-               "-o", "StrictHostKeyChecking=no",
-               "-o", "ServerAliveInterval=30",
-               "-R", "0:localhost:%d" % int(local_port),
-               "tcp@free.pinggy.io"]
-    return _start_and_parse(command, parse_pinggy_line, "pinggy", timeout=45)
+    command = _pinggy_command(local_port, token)
+    env = None
+    if os.name != "nt":
+        # POSIX: answer the password prompt automatically (any password works)
+        askpass = os.path.join(tempfile.gettempdir(), "androrat-askpass.sh")
+        with open(askpass, "w") as fh:
+            fh.write("#!/bin/sh\necho pinggy\n")
+        os.chmod(askpass, 0o700)
+        env = dict(os.environ)
+        env["SSH_ASKPASS"] = askpass
+        env["SSH_ASKPASS_REQUIRE"] = "force"
+        env.setdefault("DISPLAY", "none:0")
+    return _start_and_parse(command, parse_pinggy_line, "pinggy",
+                            timeout=90, env=env,
+                            on_prompt=None if env else _pinggy_password_hint)
 
 
 PROVIDERS = {
@@ -166,10 +230,10 @@ PROVIDERS = {
 DEFAULT_PROVIDER = "bore"
 
 
-def start_tunnel(provider, local_port, remote_port=None):
+def start_tunnel(provider, local_port, remote_port=None, token=None):
     if provider not in PROVIDERS:
         raise TunnelError("unknown tunnel provider %r (choose from: %s)"
                           % (provider, ", ".join(sorted(PROVIDERS))))
     if provider == "bore":
         return start_bore(local_port, remote_port=remote_port)
-    return PROVIDERS[provider](local_port)
+    return PROVIDERS[provider](local_port, token=token)
