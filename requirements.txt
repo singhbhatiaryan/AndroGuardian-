@@ -1,1 +1,3 @@
-pyngrok
+# AndroRAT's Python side is stdlib-only now.
+# (pyngrok was removed together with ngrok support; tunnels are provided by
+# the `bore` binary or the stock `ssh` client -- see README "Tunnels".)
