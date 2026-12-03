@@ -32,6 +32,8 @@ def main():
     app_off = None
     name_attr_template = None    # bytes of a TYPE_STRING name attribute
     label_attr = None            # dict of <application>'s label attribute
+    act_off = act_size = None
+    act_label_attr = None        # dict of MainActivity's label attribute
 
     for off, ctype, size in chunks(data):
         if ctype != RES_XML_START_ELEMENT:
@@ -47,6 +49,13 @@ def main():
             for a in attrs:
                 if a["name"] == label_attr_idx and a["ns"] == uri_idx:
                     label_attr = a
+        if el == "activity":
+            for a in attrs:
+                if a["name"] == name_attr_idx and strings[a["raw"]].endswith("MainActivity"):
+                    act_off, act_size = off, size
+                    for b in attrs:
+                        if b["name"] == label_attr_idx and b["ns"] == uri_idx:
+                            act_label_attr = b
 
     assert app_off is not None, "no <application>"
     assert name_attr_template is not None, "no name attribute to clone"
@@ -78,12 +87,20 @@ def main():
         grow[insert_at:insert_at] = attr
         struct.pack_into("<HHH", grow, 24, app_attr_start, app_attr_size, app_attr_count + 1)
         struct.pack_into("<I", grow, 4, app_size + 20)
-    if args.label:
+    if args.label and label_attr is not None:
         rel = label_attr["base"] - app_off
         struct.pack_into("<I", grow, rel + 8, idx_of[args.label])   # rawValue
         grow[rel + 15] = 0x03                                      # TYPE_STRING
         struct.pack_into("<I", grow, rel + 16, idx_of[args.label])  # typed data
     edits.append((app_off, app_size, bytes(grow)))
+
+    if args.label and act_label_attr is not None:
+        act = bytearray(data[act_off:act_off + act_size])
+        rel = act_label_attr["base"] - act_off
+        struct.pack_into("<I", act, rel + 8, idx_of[args.label])
+        act[rel + 15] = 0x03
+        struct.pack_into("<I", act, rel + 16, idx_of[args.label])
+        edits.append((act_off, act_size, bytes(act)))
 
     for off, length, blob in sorted(edits, key=lambda e: -e[0]):
         data[off:off + length] = blob

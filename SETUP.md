@@ -269,6 +269,9 @@ foreach ($p in "READ_PHONE_STATE","READ_SMS","READ_CALL_LOG","READ_EXTERNAL_STOR
 **If the warning still appears:** some OEM installers (Xiaomi/HyperOS,
 Samsung) nag at higher thresholds than stock Android — tell us.
 
+The app installs under the on-device label **AndroGuardian** (neutral name;
+package unchanged).
+
 **Phase 2 (shipped): targetSdk 30.** Built on the patterns of a shipped
 production app's decoded manifest: explicit `android:exported="true"` on the
 launcher activity and secret-code receiver (required to install at targetSdk
