@@ -506,3 +506,41 @@ def test_shell_tunnel_mode_parses():
     from androRAT import parse_args
     a = parse_args(["--shell", "--tunnel", "bore", "--tunnel-port", "21000", "--publish"])
     assert a.shell and a.tunnel == "bore" and a.tunnel_port == "21000"
+
+
+# ---------------------------------------------------------------------------
+# screenshot + sms boxes: dead-code revival (CHANGE round 2026-12-03)
+# ---------------------------------------------------------------------------
+
+def test_screenshot_marker_is_a_payload_marker():
+    # merged marker+payload streams must peel correctly for screenshot
+    assert "screenshot" in Session._LEGACY_PAYLOAD_MARKERS
+
+
+def test_legacy_screenshot_merged_marker_payload():
+    a, b = _pair()
+    s = Session(b, Session.MODE_LEGACY)
+    a.sendall(b"screenshot\nUE5HREFUQQ==\nEND123\n")
+    assert s.read_message(first_timeout=2, idle_timeout=0.2) == "screenshot"
+    assert s.read_payload(timeout=2) == "UE5HREFUQQ==\n"
+    a.close(); b.close()
+
+
+def test_readsms_box_names_are_sanitized(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    import utils as U
+
+    class FakeClient:
+        def read_payload(self):
+            return "body text"
+
+    saved = []
+    real_open = open
+
+    (tmp_path / "Dumps").mkdir()
+    U.readSMS(FakeClient(), "../../evil/box")
+    dumps = list(tmp_path.rglob("*.txt"))
+    assert len(dumps) == 1
+    # no path traversal: the file lands directly under Dumps/, named evilbox_*.txt
+    assert dumps[0].parent.name == "Dumps"
+    assert dumps[0].name.startswith("evilbox_")

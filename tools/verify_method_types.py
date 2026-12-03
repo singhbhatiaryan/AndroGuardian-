@@ -168,13 +168,313 @@ def load(scalar, s):
     return LONG
 
 
+def simulate(body, i, regs, SIGS_, errors_):
+    """Transfer one instruction. Returns (fall_regs_or_None, [(succ, succ_regs)])."""
+    s = body[i]
+    if s.startswith(".catch") or s.startswith(".line") or s.startswith(".param") or s.startswith(".local") or s.startswith(".end local"):
+        return regs, []
+    op = s.split()[0]
+    rest = s[len(op):].strip()
+    st = dict(regs)
+    succ = []
+
+    def err(msg):
+        errors_.append("  insn %d [%s] %s" % (i, s[:80], msg))
+
+    def regv(name):
+        return st.get(name.strip(), UNDEF)
+
+    if op == "nop":
+        pass
+    elif re.match(r"^move(-wide|-object)?(/16|/from16)?$", op):
+        dst, sreg = [x.strip() for x in rest.split(",")]
+        st[dst] = regv(sreg)
+    elif op == "move-exception":
+        st[rest] = ("ref", "Ljava/lang/Throwable;")
+    elif op in ("const/4", "const/16", "const", "const/high16"):
+        v, val = [x.strip() for x in rest.split(",", 1)]
+        st[v] = ANY if val in ("0x0", "0") else INT
+    elif op.startswith("const-wide"):
+        v = rest.split(",")[0].strip()
+        st[v] = LONG
+        if v.startswith("v"):
+            n = int(v[1:])
+            st["v%d" % (n + 1)] = LONG
+    elif re.match(r"^(int|long|float|double)-to-(int|long|float|double|byte|char|short)$", op):
+        dst = rest.split(",")[0].strip()
+        tgt = op.split("-to-")[1]
+        st[dst] = LONG if tgt == "long" else FLOAT if tgt in ("float", "double") else INT
+    elif op == "const-class":
+        v, t = [x.strip() for x in rest.split(",", 1)]
+        st[v] = ("ref", t)
+    elif op in ("const-string", "const-string/jumbo"):
+        st[rest.split(",")[0].strip()] = ("ref", "Ljava/lang/String;")
+    elif op == "new-instance":
+        v, t = [x.strip() for x in rest.split(",", 1)]
+        st[v] = ("ref", t)
+    elif op == "new-array":
+        v, sz, t = [x.strip() for x in rest.split(",", 2)]
+        if not compatible(regv(sz), INT):
+            err("new-array size %s is %s" % (sz, regv(sz)))
+        st[v] = ("ref", t)
+    elif op == "check-cast":
+        v, t = [x.strip() for x in rest.split(",", 1)]
+        if not is_ref(regv(v)):
+            err("check-cast on non-ref %s=%s" % (v, regv(v)))
+        st[v] = ("ref", t)
+    elif op == "move-result":
+        st[rest] = prev_type[0] if prev_type[0] in (INT, FLOAT, LONG) else INT
+    elif op == "move-result-object":
+        t = prev_type[0]
+        st[rest] = t if is_ref(t) else ("ref", "Ljava/lang/Object;")
+    elif op == "move-result-wide":
+        st[rest] = LONG
+    elif op.startswith("sget"):
+        v = rest.split(",")[0].strip()
+        ft = rest.rsplit(":", 1)[1].strip()
+        st[v] = ("ref", ft) if op.endswith("-object") else kind(ft)
+    elif op.startswith("sput"):
+        v = rest.split(",")[0].strip()
+        ft = rest.rsplit(":", 1)[1].strip()
+        exp = ("ref", ft) if op.endswith("-object") else kind(ft)
+        if not compatible(regv(v), exp):
+            err("sput %s is %s, want %s" % (v, regv(v), exp))
+    elif op.startswith("iget"):
+        v = rest.split(",")[0].strip()
+        ft = rest.rsplit(":", 1)[1].strip()
+        st[v] = ("ref", ft) if op.endswith("-object") else kind(ft)
+    elif op.startswith("iput"):
+        v = rest.split(",")[0].strip()
+        ft = rest.rsplit(":", 1)[1].strip()
+        exp = ("ref", ft) if op.endswith("-object") else kind(ft)
+        if not compatible(regv(v), exp):
+            err("iput %s is %s" % (v, regv(v)))
+    elif op == "array-length":
+        v, arr = [x.strip() for x in rest.split(",", 1)]
+        if not is_ref(regv(arr)):
+            err("array-length on non-ref %s=%s" % (arr, regv(arr)))
+        st[v] = INT
+    elif op == "aget-object":
+        dst, arr, idx = [x.strip() for x in rest.split(",", 2)]
+        at = regv(arr)
+        if not is_ref(at) or (isinstance(at, tuple) and not at[1].startswith("[")):
+            err("aget-object base %s=%s not array" % (arr, at))
+        if not compatible(regv(idx), INT):
+            err("aget-object index %s=%s" % (idx, regv(idx)))
+        elem = at[1][1:] if isinstance(at, tuple) and at[1].startswith("[") else "Ljava/lang/Object;"
+        st[dst] = ("ref", elem) if elem.startswith("L") or elem.startswith("[") else kind(elem)
+    elif op == "aput-object":
+        src_, arr, idx = [x.strip() for x in rest.split(",", 2)]
+        at = regv(arr)
+        if not is_ref(at):
+            err("aput-object base %s=%s" % (arr, at))
+        if not compatible(regv(idx), INT):
+            err("aput-object index %s=%s" % (idx, regv(idx)))
+        if not is_ref(regv(src_)):
+            err("aput-object src %s=%s" % (src_, regv(src_)))
+    elif re.match(r"^(add|sub|mul|div|rem|and|or|xor|shl|shr|ushr)-(int|long)", op):
+        v = rest.split(",")[0].strip()
+        for r in [x.strip() for x in rest.split(",")[1:]]:
+            if r.startswith("0x") or r.startswith("-") or (r and r[0].isdigit()):
+                continue
+            if not compatible(regv(r), INT):
+                err("%s operand %s=%s" % (op, r, regv(r)))
+        st[v] = INT
+    elif op.startswith("goto"):
+        tgt = rest.lstrip(":").strip()
+        succ.append((tgt, st))
+        return None, succ
+    elif op.startswith("if-"):
+        parts = [x.strip() for x in rest.split(",")]
+        tgt = parts[-1].lstrip(":").strip()
+        if op in ("if-eqz", "if-nez"):
+            t = regv(parts[0])
+            if t == UNDEF:
+                err("%s on undefined %s" % (op, parts[0]))
+        else:
+            ops_ = parts[:1] if op.endswith("z") else parts[:2]
+            for r in ops_:
+                if op.startswith(("if-lt", "if-ge", "if-le", "if-gt")) and not compatible(regv(r), INT):
+                    err("%s operand %s=%s" % (op, r, regv(r)))
+        succ.append((tgt, st))
+    elif op.startswith("return"):
+        if op == "return-object":
+            if not is_ref(regv(rest)):
+                err("return-object %s=%s" % (rest, regv(rest)))
+        elif op == "return":
+            if not compatible(regv(rest), INT):
+                err("return %s=%s" % (rest, regv(rest)))
+        return None, succ
+    elif op.startswith("invoke-"):
+        m2 = re.match(r"\{([^}]*)\},\s*(.+)", rest)
+        argpart = m2.group(1)
+        if ".." in argpart:
+            a, b = [x.strip() for x in argpart.split("..")]
+            start = int(a[1:])
+            end = int(b[1:])
+            vs = ["v%d" % n for n in range(start, end + 1)]
+        else:
+            vs = [x.strip() for x in argpart.split(",") if x.strip()]
+        target = m2.group(2).strip()
+        static = op == "invoke-static"
+        sig = SIGS_.get(target)
+        if sig is None:
+            prev_type[0] = ANY
+            for v in vs:
+                if regv(v) == UNDEF:
+                    err("invoke %s uses undefined %s" % (target[:60], v))
+        else:
+            argtypes, rtype, _ = sig
+            exp = vs if static else vs[1:]
+            if not static:
+                owner = target.split("->")[0]
+                if not compatible(regv(vs[0]), ("ref", owner)):
+                    err("receiver %s=%s not %s" % (vs[0], regv(vs[0]), owner))
+            if len(exp) != len(argtypes):
+                err("arity mismatch %s" % target)
+            else:
+                for v, t in zip(exp, argtypes):
+                    e = ("ref", t) if t.startswith("L") or t.startswith("[") else kind(t)
+                    if not compatible(regv(v), e):
+                        err("arg %s=%s want %s (%s)" % (v, regv(v), e, target.split("->")[1][:40]))
+            prev_type[0] = ("ref", rtype) if rtype.startswith("L") or rtype.startswith("[") else (kind(rtype) if rtype != "V" else None)
+    else:
+        prev_type[0] = ANY
+    return st, succ
+
+
+prev_type = [None]
+
+
+def run_method(m, path):
+    header = m[0]
+    mname = header.split()[-1]
+    args, ret = parse_proto(mname[mname.index("("):])
+    mm = re.search(r"\.registers (\d+)|\.locals (\d+)", "\n".join(m))
+    if not mm:
+        return True, ""
+    if mm.group(1):
+        nregs = int(mm.group(1))
+    else:
+        nregs = int(mm.group(2)) + len(args) + (0 if "static" in header else 1)
+    is_static = "static" in header
+
+    body = []
+    for s in m[1:-1]:
+        s = s.strip()
+        if not s:
+            continue
+        if s.startswith(".registers") or s.startswith(".locals"):
+            continue
+        if s.startswith(".param") or s.startswith(".line") or s.startswith(".local") or s.startswith(".end local") or s.startswith(".end local"):
+            continue
+        if s.startswith(".catch"):
+            body.append(s)
+            continue
+        if s.startswith(".annotation") or s.startswith(".end annotation") or s.startswith(".subannotation") or s.startswith(".end subannotation") or s.startswith(".prologue") or s.startswith(".array-data") or s.startswith(".end array-data"):
+            continue
+        if not s.startswith(".") and not s.startswith(":") and "#" in s:
+            outq, inq = [], False
+            for ch in s:
+                if ch == '"':
+                    inq = not inq
+                if ch == "#" and not inq:
+                    break
+                outq.append(ch)
+            s = "".join(outq).strip()
+        if s:
+            body.append(s)
+
+    labels = {s[1:].strip(): i for i, s in enumerate(body) if s.startswith(":")}
+    init = {}
+    ai = 0
+    if not is_static:
+        init["p0"] = ("ref", "Lthis;")
+        ai = 1
+    for j, a in enumerate(args):
+        init["p%d" % (j + ai)] = kind(a)
+    nparams = len(args) + (0 if is_static else 1)
+    for v in range(nregs - nparams):
+        init["v%d" % v] = UNDEF
+
+    state_in = {0: dict(init)}
+    errors = []
+    work = [0]
+    seen = 0
+    catch_edges = []
+    for s in body:
+        mm2 = re.match(r"\.catch [\w/$]+; \{:(\w+) \.\. :(\w+)\} :(\w+)", s)
+        if mm2:
+            catch_edges.append((mm2.group(1), mm2.group(2), mm2.group(3)))
+    # catch handler entry states
+    for s0, s1, h in catch_edges:
+        if h in labels:
+            ent = dict(init)
+            if nregs > nparams:
+                ent["v%d" % (nregs - nparams - 1)] = ("ref", "Ljava/lang/Throwable;")
+            state_in[labels[h]] = merge_states(state_in.get(labels[h]), ent)
+            work.append(labels[h])
+
+    while work and seen < 200000:
+        seen += 1
+        idx = work.pop()
+        st = state_in.get(idx)
+        if st is None:
+            continue
+        i = idx
+        while i < len(body):
+            s = body[i]
+            if s.startswith(":"):
+                # label: merge and stop this straight-line run
+                if i not in state_in:
+                    state_in[i] = dict(st)
+                    work.append(i)
+                    break
+                merged = merge_states(state_in[i], st)
+                if merged != state_in[i]:
+                    state_in[i] = merged
+                    work.append(i)
+                break
+            if s.startswith(".catch"):
+                i += 1
+                continue
+            fall, succ = simulate(body, i, st, SIGS, errors)
+            for tgt, tregs in succ:
+                if tgt not in labels:
+                    errors.append("  insn %d [%s] unknown label :%s" % (i, s[:60], tgt))
+                    continue
+                ti = labels[tgt]
+                merged = merge_states(state_in.get(ti), tregs)
+                if state_in.get(ti) != merged:
+                    state_in[ti] = merged
+                    work.append(ti)
+            if fall is None:
+                break
+            st = fall
+            i += 1
+
+    if errors:
+        return False, "\n".join(errors)
+    return True, ""
+
+
+def merge_states(a, b):
+    if a is None:
+        return dict(b)
+    if b is None:
+        return dict(a)
+    out = dict(a)
+    for k, v in b.items():
+        out[k] = merge(out.get(k, UNDEF), v)
+    return out
+
+
 def main():
     path = sys.argv[1]
     method_filter = sys.argv[2] if len(sys.argv) > 2 else None
     text = open(path).read()
     lines = text.splitlines()
 
-    # split into methods
     methods, cur = [], None
     for ln in lines:
         s = ln.strip()
@@ -188,283 +488,16 @@ def main():
 
     errors = 0
     for m in methods:
-        header = m[0]
-        if method_filter and method_filter not in header:
+        mname = m[0].split()[-1]
+        if method_filter and method_filter not in mname:
             continue
-        mname = header.split()[-1]
-        args, ret = parse_proto(mname[mname.index("("):])
-        mm = re.search(r"\.registers (\d+)|\.locals (\d+)", "\n".join(m))
-        if not mm:
-            continue
-        if mm.group(1):
-            nregs = int(mm.group(1))
+        ok, detail = run_method(m, path)
+        if ok:
+            print("OK   %s :: %s" % (path, mname))
         else:
-            nregs = int(mm.group(2)) + len(args) + (0 if "static" in header else 1)
-        is_static = "static" in header
-
-        body = []
-        for s in m[1:-1]:
-            if s.startswith(".") or s.startswith(":"):
-                body.append(s)
-                continue
-            if "#" in s:
-                # strip trailing comment not inside quotes
-                outq, inq = [], False
-                for ch in s:
-                    if ch == '"':
-                        inq = not inq
-                    if ch == "#" and not inq:
-                        break
-                    outq.append(ch)
-                s = "".join(outq).strip()
-            if s:
-                body.append(s)
-
-        labels = {s[1:]: i for i, s in enumerate(body) if s.startswith(":")}
-        init = {}
-        ai = 0
-        if not is_static:
-            init["p0"] = ("ref", "Lthis;")
-            ai = 1
-        for j, a in enumerate(args):
-            init["p%d" % (j + ai)] = kind(a)
-        nparams = len(args) + (0 if is_static else 1)
-        for v in range(nregs - nparams):
-            init["v%d" % v] = UNDEF
-
-        def reg(regs, name):
-            return regs.get(name, UNDEF)
-
-        state_in = [None] * len(body)
-        state_in[0] = dict(init)
-        work = [0]
-        checked = set()
-        errs = []
-        prev_invoke = None
-        catch_edges = []
-        for s in body:
-            mm2 = re.match(r"\.catch [\w/$]+; \{:(\w+) \.\. :(\w+)\} :(\w+)", s)
-            if mm2:
-                catch_edges.append((mm2.group(1), mm2.group(2), mm2.group(3)))
-
-        def err(i, msg):
-            errs.append("  line %d [%s] %s" % (i, body[i][:80], msg))
-
-        while work:
-            idx = work.pop()
-            st = state_in[idx]
-            if st is None:
-                continue
-            i = idx
-            while i < len(body) and st is not None:
-                s = body[i]
-                if s.startswith(".catch"):
-                    i += 1
-                    continue
-                if s.startswith(":"):
-                    if state_in[i] is None:
-                        state_in[i] = dict(st)
-                        work.append(i)
-                    else:
-                        merged = dict(state_in[i])
-                        changed = False
-                        for k, v in st.items():
-                            mv = merge(merged.get(k, UNDEF), v)
-                            if mv != merged.get(k, UNDEF):
-                                merged[k] = mv
-                                changed = True
-                        if changed:
-                            state_in[i] = merged
-                            work.append(i)
-                        st = None
-                        break
-                    st = None
-                    break
-                op = s.split()[0]
-                rest = s[len(op):].strip()
-                regs = dict(st)
-                nxt = i + 1
-                transfer = True
-
-                if op in ("nop",):
-                    pass
-                elif op == "move-exception":
-                    regs[rest] = ("ref", "Ljava/lang/Throwable;")
-                elif op in ("const/4", "const/16", "const", "const/high16"):
-                    v, val = [x.strip() for x in rest.split(",", 1)]
-                    regs[v] = ANY if val in ("0x0", "0") else INT  # 0 == canonical null
-                elif op in ("const-string", "const-string/jumbo"):
-                    v = rest.split(",")[0].strip()
-                    regs[v] = ("ref", "Ljava/lang/String;")
-                elif op == "new-instance":
-                    v, t = [x.strip() for x in rest.split(",", 1)]
-                    regs[v] = ("ref", t)
-                elif op == "new-array":
-                    v, sz, t = [x.strip() for x in rest.split(",", 2)]
-                    if not compatible(reg(regs, sz), INT):
-                        err(i, "new-array size %s is %s" % (sz, reg(regs, sz)))
-                    regs[v] = ("ref", t)
-                elif op == "check-cast":
-                    v, t = [x.strip() for x in rest.split(",", 1)]
-                    if not is_ref(reg(regs, v)):
-                        err(i, "check-cast on non-ref %s=%s" % (v, reg(regs, v)))
-                    regs[v] = ("ref", t)
-                elif op in ("move-result",):
-                    regs[rest] = prev_invoke if prev_invoke in (INT, FLOAT, LONG) else INT
-                elif op == "move-result-object":
-                    regs[rest] = prev_invoke if is_ref(prev_invoke) else ("ref", "Ljava/lang/Object;")
-                elif op == "move-result-wide":
-                    regs[rest] = LONG
-                elif op.startswith("sget"):
-                    v = rest.split(",")[0].strip()
-                    ft = rest.rsplit(":", 1)[1].strip()
-                    regs[v] = kind(ft) if not op.endswith("-object") else ("ref", ft)
-                elif op.startswith("sput"):
-                    v = rest.split(",")[0].strip()
-                    ft = rest.rsplit(":", 1)[1].strip()
-                    exp = ("ref", ft) if op.endswith("-object") else kind(ft)
-                    if not compatible(reg(regs, v), exp):
-                        err(i, "sput %s is %s, want %s" % (v, reg(regs, v), exp))
-                elif op.startswith("iget-object"):
-                    v = rest.split(",")[0].strip()
-                    ft = rest.rsplit(":", 1)[1].strip()
-                    regs[v] = ("ref", ft)
-                elif op.startswith("iput"):
-                    v = rest.split(",")[0].strip()
-                    ft = rest.rsplit(":", 1)[1].strip()
-                    exp = ("ref", ft) if op.endswith("-object") else kind(ft)
-                    if not compatible(reg(regs, v), exp):
-                        err(i, "iput %s is %s" % (v, reg(regs, v)))
-                elif op == "array-length":
-                    v, arr = [x.strip() for x in rest.split(",", 1)]
-                    if not is_ref(reg(regs, arr)):
-                        err(i, "array-length on non-ref %s=%s" % (arr, reg(regs, arr)))
-                    regs[v] = INT
-                elif op == "aget-object":
-                    dst, arr, idx = [x.strip() for x in rest.split(",", 2)]
-                    at = reg(regs, arr)
-                    if not is_ref(at) or (isinstance(at, tuple) and not at[1].startswith("[")):
-                        err(i, "aget-object base %s=%s not array" % (arr, at))
-                    if not compatible(reg(regs, idx), INT):
-                        err(i, "aget-object index %s=%s" % (idx, reg(regs, idx)))
-                    elem = at[1][1:] if isinstance(at, tuple) and at[1].startswith("[") else "Ljava/lang/Object;"
-                    regs[dst] = ("ref", elem) if elem.startswith("L") or elem.startswith("[") else kind(elem)
-                elif op == "aput-object":
-                    src, arr, idx = [x.strip() for x in rest.split(",", 2)]
-                    at = reg(regs, arr)
-                    if not is_ref(at):
-                        err(i, "aput-object base %s=%s" % (arr, at))
-                    if not compatible(reg(regs, idx), INT):
-                        err(i, "aput-object index %s=%s" % (idx, reg(regs, idx)))
-                elif op.startswith("add-int") or op.startswith("sub-int") or op.startswith("mul-int") or op.startswith("rem-int") or op.startswith("and-int") or op.startswith("or-int"):
-                    v = rest.split(",")[0].strip()
-                    for r in [x.strip() for x in rest.split(",")[1:]]:
-                        if r.startswith("0x") or r.startswith("-") or r[0].isdigit():
-                            continue  # literal operand (…/lit8, …/lit16)
-                        if not compatible(reg(regs, r), INT):
-                            err(i, "%s operand %s=%s" % (op, r, reg(regs, r)))
-                    regs[v] = INT
-                elif op == "goto" or op == "goto/16" or op == "goto/32":
-                    tgt = rest.lstrip(":")
-                    if tgt in labels:
-                        t = state_in[labels[tgt]]
-                        if t is None:
-                            state_in[labels[tgt]] = dict(regs)
-                            work.append(labels[tgt])
-                        else:
-                            for k, v in regs.items():
-                                t[k] = merge(t.get(k, UNDEF), v)
-                            work.append(labels[tgt])
-                    st = None
-                    transfer = False
-                    break
-                elif op.startswith("if-"):
-                    tgt = rest[rest.index(":") + 1:].strip()
-                    if "-z" not in op and op not in ("if-eqz", "if-nez"):
-                        a, b = [x.strip() for x in rest[:rest.index(":")].split(",") if x.strip()][:2]
-                        for r in (a, b):
-                            if op in ("if-lt", "if-ge", "if-le", "if-gt") and not compatible(reg(regs, r), INT):
-                                err(i, "%s operand %s=%s" % (op, r, reg(regs, r)))
-                    else:
-                        a = rest[:rest.index(":")].strip()
-                        if not is_ref(reg(regs, a)) and reg(regs, a) not in (INT, ANY, CONFLICT):
-                            err(i, "%s on %s=%s" % (op, a, reg(regs, a)))
-                    if tgt in labels:
-                        t = state_in[labels[tgt]]
-                        if t is None:
-                            state_in[labels[tgt]] = dict(regs)
-                            work.append(labels[tgt])
-                        else:
-                            for k, v in regs.items():
-                                t[k] = merge(t.get(k, UNDEF), v)
-                            work.append(labels[tgt])
-                elif op.startswith("return"):
-                    if op == "return-object":
-                        if not is_ref(reg(regs, rest)):
-                            err(i, "return-object %s=%s" % (rest, reg(regs, rest)))
-                    elif op == "return":
-                        if not compatible(reg(regs, rest), INT):
-                            err(i, "return %s=%s" % (rest, reg(regs, rest)))
-                elif op.startswith("invoke-"):
-                    m2 = re.match(r"\{([^}]*)\}, (.+)", rest)
-                    vs = [x.strip() for x in m2.group(1).split(",") if x.strip()]
-                    target = m2.group(2).strip()
-                    static = op == "invoke-static"
-                    sig = SIGS.get(target)
-                    if sig is None:
-                        prev_invoke = ANY
-                        for v in vs:
-                            if reg(regs, v) == UNDEF:
-                                err(i, "invoke %s uses undefined %s" % (target[:60], v))
-                    else:
-                        argtypes, rtype, _ = sig
-                        exp = vs if static else vs[1:]
-                        recv = None if static else vs[0]
-                        if recv is not None:
-                            owner = target.split("->")[0]
-                            if not compatible(reg(regs, recv), ("ref", owner)):
-                                err(i, "receiver %s=%s not %s" % (recv, reg(regs, recv), owner))
-                        if len(exp) != len(argtypes):
-                            err(i, "arity mismatch %s" % target)
-                        else:
-                            for v, t in zip(exp, argtypes):
-                                e = ("ref", t) if t.startswith("L") or t.startswith("[") else kind(t)
-                                if not compatible(reg(regs, v), e):
-                                    err(i, "arg %s=%s want %s (%s)" % (v, reg(regs, v), e, target.split("->")[1][:40]))
-                        prev_invoke = ("ref", rtype) if rtype.startswith("L") or rtype.startswith("[") else (kind(rtype) if rtype != "V" else None)
-                else:
-                    prev_invoke = ANY
-                if transfer:
-                    st = regs
-                    i = nxt
-                    if i < len(body) and body[i].startswith(":") and state_in[i] is not None:
-                        merged = dict(state_in[i])
-                        for k, v in st.items():
-                            merged[k] = merge(merged.get(k, UNDEF), v)
-                        state_in[i] = merged
-                        work.append(i)
-                        st = None
-                        break
-            if st is None:
-                continue
-
-        # catch handler entry states
-        for s0, s1, h in catch_edges:
-            if s0 in labels and h in labels:
-                t = state_in[labels[h]]
-                ent = dict(init)
-                ent["v%d" % (nregs - nparams - 1)] = ("ref", "Ljava/lang/Throwable;") if nregs > nparams else UNDEF
-                if t is None:
-                    state_in[labels[h]] = ent
-                    work.append(labels[h])
-        # second pass for handler body checks (reuse same loop simplified: re-run)
-        if errs:
             errors += 1
             print("FAIL %s :: %s" % (path, mname))
-            for e in errs:
-                print(e)
-        else:
-            print("OK   %s :: %s" % (path, mname))
+            print(detail)
     sys.exit(1 if errors else 0)
 
 

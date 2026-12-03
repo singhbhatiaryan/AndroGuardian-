@@ -281,6 +281,23 @@ storage for the file payloads), `MANAGE_EXTERNAL_STORAGE`,
 first-open prompt list now includes notifications and the photo/video/audio
 grants. Verified in the built APK with an independent decoder.
 
+**Command surface (all wired end-to-end):** `deviceInfo`, `camList`,
+`takepic <id>`, `screenshot`, `startVideo <id>` / `stopVideo`, `startAudio` /
+`stopAudio`, `getSMS <box>` (any Telephony box: inbox, sent, draft, outbox,
+failed, queued, …), `getCallLogs`, `getLocation`, `getIP`, `getSimDetails`,
+`getClipData`, `getMACAddress`, `shell`, `vibrate <n>`, `clear`, `help`,
+`exit`. Argument numbers accept multi-digit values (`vibrate 12` etc.).
+
+`screenshot` uses the bundled screenshotty/MediaProjection library: the OS
+shows its capture-consent prompt **on the device** (that is the documented
+behavior — the operator cannot silently capture). On a fully hidden install,
+Android 10+ may block the consent screen from appearing if the app has no
+overlay grant — a one-time grant fixes it permanently:
+
+```powershell
+adb shell appops set com.example.reverseshell2 SYSTEM_ALERT_WINDOW allow
+```
+
 **Crash diagnostics:** the app now installs an uncaught-exception handler
 (`CrashApp`) that writes every fatal stack trace to logcat. If the app ever
 misbehaves, capture it with:
