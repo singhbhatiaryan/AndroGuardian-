@@ -327,6 +327,16 @@ def test_accept_session_detects_v2_and_legacy():
 # tunnel output parsing
 # ---------------------------------------------------------------------------
 
+def test_find_binary_falls_back_to_working_dir(tmp_path, monkeypatch):
+    from tunnel import _find_binary
+    monkeypatch.chdir(tmp_path)
+    fake = tmp_path / "bore.exe"
+    fake.write_text("")
+    monkeypatch.setattr("shutil.which", lambda name: None)
+    assert _find_binary("bore") == str(fake)
+    assert _find_binary("definitely-missing") is None
+
+
 def test_parse_bore_line():
     assert parse_bore_line("listening at bore.pub:41235\n") == ("bore.pub", "41235")
     assert parse_bore_line("2025-01-01 INFO starting") is None
