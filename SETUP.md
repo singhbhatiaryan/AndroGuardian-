@@ -216,8 +216,13 @@ adb shell monkey -p com.example.reverseshell2 1   # launch it once (it has a hid
 drive, messaging app…), tap it in the file manager, allow “install unknown
 apps” for that app when prompted, install.
 
-**Then, on the phone — the two gotchas:**
+**Then, on the phone — the three gotchas:**
 
+* **"App blocked by Google Play Protect"** on install. That's the reputation
+  heuristic (sideloaded + self-signed + sensitive permissions), not a real
+  detection. On your own test device: tap **More details → Install anyway**,
+  or switch off **Play Store → profile → Play Protect → gear → Scan apps**,
+  or just install via `adb install` (usually slips past the dialog).
 * **The launcher icon is hidden by default.** Open the app right from the
   installer's “Open” button (or use the `adb shell monkey` line above). If you
   want a normal visible icon, rebuild with the `-icon` flag and reinstall.
@@ -228,8 +233,9 @@ apps” for that app when prompted, install.
 **Keep the session alive:** the phone dials the tunnel endpoint that was baked
 in at build time. Keep the PowerShell (listener + tunnel) running while you
 test. If you stop it and come back later, Pinggy's free tier assigns a **new
-port** — rebuild the APK and reinstall it so the endpoint matches, then open
-the app again.
+port** — with `--publish` (§5.4) the installed APK follows the new endpoint
+automatically; otherwise rebuild + reinstall so the endpoint matches, then
+open the app again.
 
 **Verify:** the listener window prints `Got connection from ('…', …)` and the
 web console's status pill turns green.
