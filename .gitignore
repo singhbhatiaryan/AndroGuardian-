@@ -1,4 +1,15 @@
-/__pycache__
+/__pycache__/
+*.pyc
+.pytest_cache/
 /Dumps
 /karma.apk
+*.apk
+*.aab
 /test.py
+
+# generated build output must never be tracked
+Compiled_apk/build/
+Android_Code/app/release/
+Android_Code/app/build/
+Android_Code/build/
+Android_Code/.gradle/
