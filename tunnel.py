@@ -38,6 +38,24 @@ class TunnelError(Exception):
     pass
 
 
+def _find_binary(name):
+    """PATH first, then the working directory and the project folder.
+
+    The fallback matters on Windows: release zips ship a bare `bore.exe` that
+    users reasonably drop next to the project without touching PATH.
+    """
+    found = shutil.which(name)
+    if found:
+        return found
+    here = os.path.dirname(os.path.abspath(__file__))
+    for folder in (os.getcwd(), here):
+        for candidate in (name, name + ".exe"):
+            path = os.path.join(folder, candidate)
+            if os.path.isfile(path):
+                return path
+    return None
+
+
 class Tunnel:
     """A running tunnel process forwarding public endpoint -> local port."""
 
@@ -99,11 +117,12 @@ def parse_bore_line(line):
 
 
 def start_bore(local_port, server="bore.pub", remote_port=None):
-    binary = shutil.which("bore")
+    binary = _find_binary("bore")
     if not binary:
         raise TunnelError(
-            "bore not found on PATH. Install it with `cargo install bore-cli` or grab "
-            "a release binary from https://github.com/ekzhang/bore/releases")
+            "bore not found on PATH (or next to the project as bore.exe). Install it "
+            "with `cargo install bore-cli` or grab a release binary from "
+            "https://github.com/ekzhang/bore/releases")
     command = [binary, "local", str(local_port), "--to", server]
     if remote_port:
         command += ["--port", str(remote_port)]
@@ -121,7 +140,7 @@ def parse_pinggy_line(line):
 
 
 def start_pinggy(local_port):
-    binary = shutil.which("ssh")
+    binary = _find_binary("ssh")
     if not binary:
         raise TunnelError("ssh not found on PATH (needed for the Pinggy tunnel)")
     command = [binary, "-p", "443",
