@@ -28,9 +28,23 @@ import json
 import mimetypes
 import os
 import queue
+import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+
+class _QuietServer(ThreadingHTTPServer):
+    """Thread-per-request server that treats dropped connections as normal
+    traffic (browser preconnects, closed tabs, HTTPS probes) instead of
+    printing a socketserver traceback into the operator's console."""
+    daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        exc = sys.exc_info()[1]
+        if isinstance(exc, (ConnectionError, BrokenPipeError, TimeoutError)):
+            return
+        super().handle_error(request, client_address)
 from urllib.parse import urlparse, parse_qs, unquote
 
 WEB_ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
@@ -75,7 +89,7 @@ class ConsoleServer:
             # `console = console` inside a class body raises NameError
             console = owner
 
-        self.httpd = ThreadingHTTPServer((self.host, self.port), Handler)
+        self.httpd = _QuietServer((self.host, self.port), Handler)
         self.port = self.httpd.server_address[1]
         self._thread = threading.Thread(target=self.httpd.serve_forever,
                                         name="web-console", daemon=True)
