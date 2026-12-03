@@ -7,6 +7,10 @@
 
 AndroRAT is a tool designed to give the control of the android system remotely and retrieve informations from it. Androrat is a client/server application developed in Java Android for the client side and the Server is in Python. The server ships with a live **web console** (terminal feed, command runner, event logs, error tracker, media dump gallery).
 
+> 📘 **New here?** Follow **[SETUP.md](SETUP.md)** — the complete step-by-step
+> guide for new users: prerequisites, APK build, local + internet sessions,
+> web console, command reference, verification checklist and troubleshooting.
+
 > ### ⚠ Security notice — read this first
 > The command channel is **plaintext and unauthenticated**: SMS, call logs,
 > location, files, shell traffic and commands are readable and modifiable by
