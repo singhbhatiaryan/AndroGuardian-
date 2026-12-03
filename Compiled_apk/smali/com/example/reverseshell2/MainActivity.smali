@@ -109,6 +109,8 @@
 
     invoke-virtual {p0}, Lcom/example/reverseshell2/MainActivity;->finish()V
 
+    const/4 v0, 0x0
+
     goto :after_request
 
     :do_request
@@ -197,6 +199,8 @@
     const/16 v1, 0x2a
 
     invoke-virtual {p0, v0, v1}, Lcom/example/reverseshell2/MainActivity;->requestPermissions([Ljava/lang/String;I)V
+
+    const/4 v0, 0x0
 
     :after_request
 

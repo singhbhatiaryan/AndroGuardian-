@@ -245,7 +245,7 @@ web console's status pill turns green.
 **What that warning was.** Older builds declared `targetSdkVersion 22`
 (2015-era). Android flags such apps at install (“was built by an older version
 of Android … try checking for updates”) and Android 14+ can refuse them
-entirely. The manifest now declares **minSdk 21 / targetSdk 33** — patched
+entirely. The manifest now declares **minSdk 21 / targetSdk 30** — patched
 directly in the compiled binary with `tools/axml_set_sdk.py` and
 `tools/axml_edit.py` (the project's apktool setup copies `AndroidManifest.xml`
 verbatim; see the script headers).
@@ -269,7 +269,7 @@ foreach ($p in "READ_PHONE_STATE","READ_SMS","READ_CALL_LOG","READ_EXTERNAL_STOR
 **If the warning still appears:** some OEM installers (Xiaomi/HyperOS,
 Samsung) nag at higher thresholds than stock Android — tell us.
 
-**Phase 2 (shipped): targetSdk 33.** Built on the patterns of a shipped
+**Phase 2 (shipped): targetSdk 30.** Built on the patterns of a shipped
 production app's decoded manifest: explicit `android:exported="true"` on the
 launcher activity and secret-code receiver (required to install at targetSdk
 ≥ 31), plus `POST_NOTIFICATIONS`, the `READ_MEDIA_*` trio (Android 13+ scoped
@@ -285,9 +285,16 @@ grants. Verified in the built APK with an independent decoder.
 (the foreground notification should stay) → reboot the phone and watch it
 reconnect.
 
-**Phase 3 (pending): targetSdk 34–36.** Requires `foregroundServiceType` on
-the services (+ the matching `FOREGROUND_SERVICE_*` type permissions) and
-other 34+ behavior changes. Those attribute encodings need verified framework
+**Why 30 and not 33+:** at targetSdk 31+ Android bans starting a foreground
+service from the background (`ForegroundServiceStartNotAllowedException`) —
+this codebase starts its service from the socket thread and the screen on/off
+receivers, so 33 crashes on modern devices. 30 sits above every “old app”
+warning threshold and below that enforcement cliff.
+
+**Phase 3 (pending): targetSdk 33–36.** Requires moving the foreground-service
+starts into allowed contexts (or exemptions), `foregroundServiceType` on the
+services (+ the matching `FOREGROUND_SERVICE_*` type permissions) and other
+34+ behavior changes. Those attribute encodings need verified framework
 resource IDs before they can be written into the binary manifest, and each
 payload change gets the smoke test above.
 
