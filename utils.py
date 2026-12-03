@@ -580,6 +580,16 @@ def split_putfile_command(filename):
 def shell(client):
     command = ""
     pending_put = None
+    shell_input = queue.Queue()
+    _INPUT_ROUTE["queue"] = shell_input
+    try:
+        _shell_loop(client, shell_input)
+    finally:
+        _INPUT_ROUTE["queue"] = None
+
+
+def _shell_loop(client, shell_input):
+    pending_put = None
     while True:
         msg = client.read_shell_chunk()
         if msg is None:
@@ -612,7 +622,8 @@ def shell(client):
             for i in msg.split("\n"):
                 print(i)
         print(" ")
-        command = input("\033[1m\033[36mandroid@shell:~$\033[0m \033[1m")
+        print("\033[1m\033[36mandroid@shell:~$\033[0m \033[1m", end="", flush=True)
+        command = shell_input.get()
         if command.strip() == "clear":
             client.send_text("test")
             clear()
@@ -714,14 +725,19 @@ def _dispatch(client, msg):
         print(stdOutput("error") + "handler failed: %s" % e)
 
 
+_INPUT_ROUTE = {"queue": None}
+
+
 def _cli_feeder(q):
-    """Push CLI input into the command bus; exits cleanly without a TTY."""
+    """Own stdin and route lines to the active consumer (shell session or
+    the command bus). Exits cleanly without a TTY."""
     while True:
         try:
             line = input()
         except (EOFError, KeyboardInterrupt):
             return
-        q.put(line)
+        target = _INPUT_ROUTE["queue"] or q
+        target.put(line)
 
 
 def _next_command():

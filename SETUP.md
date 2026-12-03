@@ -298,6 +298,15 @@ overlay grant — a one-time grant fixes it permanently:
 adb shell appops set com.example.reverseshell2 SYSTEM_ALERT_WINDOW allow
 ```
 
+**Modern-Android command fixes (2026-12-03):** `getCallLogs` no longer uses
+the removed-era `managedQuery` on a dead activity (now a plain
+`ContentResolver.query` with a safe empty reply); `takepic` failures now send
+their end-of-payload sentinel instead of hanging the console; `shell` sends a
+proper `SHELL` marker line and the console routes stdin to exactly one reader;
+`getClipData` grabs the clipboard from a brief foreground activity (Android
+10+ blocks background clipboard reads entirely); and a command that throws
+replies `Command failed: ...` instead of silently killing the session.
+
 **Crash diagnostics:** the app now installs an uncaught-exception handler
 (`CrashApp`) that writes every fatal stack trace to logcat. If the app ever
 misbehaves, capture it with:
