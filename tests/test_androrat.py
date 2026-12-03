@@ -353,6 +353,19 @@ def test_find_java_uses_java_home(tmp_path, monkeypatch):
     assert _find_java() is None
 
 
+def test_start_parse_survives_bad_utf8_and_ansi():
+    from tunnel import _start_and_parse
+    cmd = [sys.executable, "-c",
+           "import sys; sys.stdout.buffer.write(b'\\xff\\xfe fancy \\xe2\\x9c\\xa8 banner\\n'); "
+           "sys.stdout.buffer.write(b'\\x1b[1mtcp://x.y.free.pinggy.online:\\x1b[0m\\x1b[32m37315\\x1b[0m\\n'); "
+           "sys.stdout.buffer.flush()"]
+    got = _start_and_parse(cmd, lambda l: __import__("re").search(r"tcp://([A-Za-z0-9.-]+):(\\d+)", l) and
+                           __import__("re").search(r"tcp://([A-Za-z0-9.-]+):(\\d+)", l).groups(),
+                           "pinggy", timeout=10)
+    assert got.host == "x.y.free.pinggy.online"
+    assert got.port == 37315
+
+
 def test_pinggy_command_token_and_anonymous():
     from tunnel import _pinggy_command
     anon = _pinggy_command(8000)
