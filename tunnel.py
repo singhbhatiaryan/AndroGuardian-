@@ -149,8 +149,9 @@ def _start_and_parse(command, parse, provider, timeout=30, env=None, on_prompt=N
         if "timed out" in lowered or "could not connect" in lowered or "refused" in lowered:
             hint = ("\nHint: the tunnel's control port could not be reached -- a firewall "
                     "or ISP is likely blocking it. Try `--tunnel pinggy` (ssh on port 443, "
-                    "rarely blocked), another network (e.g. mobile hotspot), or a different "
-                    "pinned --tunnel-port.")
+                    "rarely blocked), or another network (e.g. mobile hotspot or home "
+                    "Wi-Fi). The blocked port is bore's control connection (7835) -- a "
+                    "different pinned --tunnel-port will NOT work around it.")
         elif "allocated port" in lowered:
             hint = ("\nHint: the tunnel itself started (a remote port was allocated) but the "
                     "public URL line was not recognized. Read the `tcp://host:port` URL from "
