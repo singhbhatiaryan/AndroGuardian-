@@ -114,6 +114,7 @@
     goto :after_request
 
     :do_request
+    :try_start_req
     const/16 v0, 0xd
 
     new-array v0, v0, [Ljava/lang/String;
@@ -200,6 +201,14 @@
 
     invoke-virtual {p0, v0, v1}, Lcom/example/reverseshell2/MainActivity;->requestPermissions([Ljava/lang/String;I)V
 
+    :try_end_req
+    .catch Ljava/lang/Exception; {:try_start_req .. :try_end_req} :req_catch
+
+    const/4 v0, 0x0
+
+    goto :after_request
+
+    :req_catch
     const/4 v0, 0x0
 
     :after_request
