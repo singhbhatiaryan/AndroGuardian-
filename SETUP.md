@@ -421,7 +421,94 @@ section of the README for regenerating it wholesale.
 
 ---
 
-## 11. Responsible use
+## 11. APK signing & bundles (deep dive)
+
+### Why signing exists
+
+Android refuses to install **any** unsigned package. The signature is the
+app's identity:
+
+* **Install check** — the installer verifies the signature before copying
+  anything to the device.
+* **Update check** — an update must be signed with the **same key** as the
+  installed app. Different key = different app → the install fails with a
+  signature mismatch and you must uninstall first (losing the app's data).
+* **Tamper evidence** — modern signature schemes (v2/v3) sign the whole file,
+  so a single flipped byte after signing invalidates it.
+
+Signature schemes you'll see mentioned: **v1** (JAR signing, `META-INF`, since
+Android 1.0), **v2/v3** (whole-file, Android 7+/9+ — faster to verify and
+tamper-proof), **v4** (adb incremental installs, Android 11+).
+
+### What our build does for you
+
+`python androRAT.py --build ...` runs three steps under the hood:
+
+1. `apktool b Compiled_apk -o evil.apk` — assembles an **unsigned** APK
+2. `java -jar Jar_utils/sign.jar -a evil.apk --overwrite` — **signs it in
+   place**, ready to install
+3. Done — no prompts, no extra tools
+
+`Jar_utils/sign.jar` is Favre's apk-signer CLI 1.2.1 bundling Google's
+official `apksig` library: it applies v1+v2 (v3 where applicable) using a
+default debug keystore. Its pinned SHA-256 is in the README. The Android
+Studio path needs none of this — Gradle signs `app-debug.apk` with the debug
+key automatically.
+
+### Verify a signature yourself
+
+```powershell
+jarsigner -verify -verbose evil.apk        # v1 check (ships with Java)
+```
+
+With Android SDK build-tools installed (Android Studio has them):
+
+```powershell
+apksigner verify --print-certs evil.apk    # shows schemes + certificate
+```
+
+### Use your own key (release signing)
+
+```powershell
+# 1. generate a keystore (keytool ships with Java; asks for a password)
+keytool -genkeypair -v -keystore release.jks -alias androrat `
+    -keyalg RSA -keysize 2048 -validity 10000
+
+# 2. sign with it (apksigner from Android SDK build-tools)
+apksigner sign --ks release.jks --out evil-signed.apk evil.apk
+apksigner verify --print-certs evil-signed.apk
+```
+
+**Guard that keystore with your life.** If you lose it (or its password), no
+future build can ever *update* the installed app — everyone must uninstall
+first. Put it somewhere backed up, never in the repo.
+
+### Debug key vs release key
+
+| | Debug key | Release key |
+|---|---|---|
+| Where | auto-created at `%USERPROFILE%\.android\debug.keystore` | the `release.jks` you make |
+| Use | personal test devices (what `--build` uses) | distributing to others, long-lived installs |
+| Updates | fine, as long as you keep the same debug keystore | required |
+
+### APK vs AAB (bundle)
+
+* **APK** — the installable package. What sideloading, `adb install`, and this
+  project use. Always this for lab/test work.
+* **AAB** (Android App Bundle) — the **Google Play upload format only**. It is
+  NOT installable; Play re-signs it (Play App Signing) and generates per-device
+  APK sets from it. To produce one: Android Studio → **Build → Generate Signed
+  Bundle / APK → Android App Bundle** → pick/create your keystore → output
+  lands at `Android_Code/app/release/app-release.aab`. The keystore rules above
+  apply identically.
+
+### Order matters (for manual workflows)
+
+build → **zipalign** → **sign LAST**. Signature schemes cover the exact file
+bytes — anything that touches the file after signing breaks the signature.
+Both `apksigner` and our `sign.jar` handle alignment internally when they sign.
+
+## 12. Responsible use
 
 * Test only devices you own or are explicitly authorized to test.
 * Prefer local WiFi; if you use tunnels, pin the port, use `--web-token`, and
