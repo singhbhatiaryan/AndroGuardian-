@@ -30,9 +30,11 @@ INSTR_RE = re.compile(r'^\s+[a-z][a-z0-9-/\.;,\s\[\]{}$]*$')
 
 # coarse register-kind inference for check 5 (ref / prim / wide)
 def _classify_op(op):
-    if op in ('move-exception', 'new-instance', 'sget-object', 'iget-object',
-              'aget-object', 'checkcast', 'move-result-object') \
-            or op.startswith('move-object') or op.startswith('const-string'):
+    if op in ('move-exception', 'new-instance', 'new-array', 'sget-object',
+              'iget-object', 'aget-object', 'check-cast', 'checkcast',
+              'filled-new-array', 'move-result-object') \
+            or op.startswith('move-object') or op.startswith('const-string') \
+            or op.startswith('const-class'):
         return 'ref'
     if op.startswith(('const-wide', 'move-wide', 'sget-wide', 'iget-wide',
                       'aget-wide')) or op == 'move-result-wide':
@@ -42,7 +44,9 @@ def _classify_op(op):
             or op.startswith(('neg-', 'add-', 'sub-', 'mul-', 'div-', 'rem-',
                               'and-', 'or-', 'xor-', 'shl-', 'shr-', 'ushr-',
                               'rsub-', 'cmp')):
-        if op.endswith(('-long', '-double')):
+        if op.startswith('cmp'):
+            return 'prim'  # cmp-long/cmpg-double write an int result
+        if '-long' in op or '-double' in op:
             return 'wide'
         return 'prim'
     return None
@@ -268,20 +272,272 @@ def check_method(name, body, report):
             if mm and not text.strip().startswith(('invoke-', 'if-', 'goto')):
                 reassigned.add(mm.group(1))
             continue
-        
+
+    # 6. NORMAL-FLOW merges: a `move-object dst, src` is only legal when src
+    #    is a reference on EVERY incoming edge. At a branch-target merge one
+    #    path may hold e.g. `move-result v3` (Boolean from String.equals()Z)
+    #    while another holds a String - ART then rejects the copy
+    #    ("copy1 v17<-v3 type=Boolean"). Walk the CFG (fallthrough + branch
+    #    targets + throw edges) with a tiny type lattice and flag any
+    #    move-object whose source merges to prim/wide/conflict.
+    n = len(instrs)
+    if n > 1:
+        line_to_idx = {ln: i for i, (ln, _) in enumerate(instrs)}
+
+        def _idx_after(label_line):
+            for k, (ln, _) in enumerate(instrs):
+                if ln >= label_line:
+                    return k
+            return None
+
+        label_idx = {}
+        for lbl, lline in labels.items():
+            idx = _idx_after(lline)
+            if idx is not None:
+                label_idx[lbl] = idx
+        succ = [set() for _ in range(n)]
+        for i, (ln, text) in enumerate(instrs):
+            if not NO_FALLTHROUGH_RE.match(text) and i + 1 < n:
+                succ[i].add(i + 1)
+            for ref in re.findall(r'(?:^|[\s,])(:\w+)', text):
+                if ref in label_idx:
+                    succ[i].add(label_idx[ref])
+        for cln, s, e, h, t in catches:
+            if h not in labels or s not in labels or e not in labels:
+                continue
+            eln, _ = first_instr_after(labels[h])
+            if eln is None or eln not in line_to_idx:
+                continue
+            hidx = line_to_idx[eln]
+            for l in sorted(line_to_idx):
+                if addr_of(labels[s]) <= l < addr_of(labels[e]):
+                    succ[line_to_idx[l]].add(hidx)
+
+        def _join(a, b):
+            if a is None:
+                return b
+            if b is None:
+                return a
+            if a == b:
+                return a
+            # ART 'Zero' (const 0) merges with references as null
+            if a == 'zero':
+                return b
+            if b == 'zero':
+                return a
+            return 'conflict'
+
+        kinds_line = method_reg_kinds(body, header)
+        states = [None] * n
+        states[0] = dict(kinds_line.get(-1, {}))
+        flagged = set()
+        rounds = 0
+        while rounds < 200:
+            rounds += 1
+            snapshot = [dict(s) if s is not None else None for s in states]
+            for i in range(n):
+                if states[i] is None:
+                    continue
+                st = dict(states[i])
+                ln, text = instrs[i]
+                op = text.strip().split()[0] if text.strip() else ''
+                regs = re.findall(r'\b([vp]\d+)\b', text)
+                dst = regs[0] if regs else None
+                if op.startswith('move-object'):
+                    src = regs[1] if len(regs) > 1 else None
+                    sk = st.get(src) if src else None
+                    if sk in ('prim', 'wide', 'conflict') and i not in flagged:
+                        flagged.add(i)
+                        report.append(
+                            '%s: normal-flow %s (@%d: %r): source %s merges to '
+                            '%s across incoming paths - move-object requires a '
+                            'reference (ART VerifyError: copy1 %s<-%s)'
+                            % (name, op, ln, text.strip(), src, sk, dst, src))
+                    if dst:
+                        st[dst] = 'ref'
+                elif op in ('move', 'move/from16', 'move/16', 'move-wide',
+                            'move-wide/from16', 'move-wide/16'):
+                    src = regs[1] if len(regs) > 1 else None
+                    if dst and src:
+                        sk2 = st.get(src)
+                        if sk2 is not None:
+                            st[dst] = sk2
+                        else:
+                            st.pop(dst, None)
+                elif op.startswith('const-class'):
+                    if dst:
+                        st[dst] = 'ref'
+                elif (op.startswith('const') and not op.startswith('const-string')
+                      and not op.startswith('const-wide')):
+                    # const 0 = ART 'Zero': null-or-int, legal to move-object
+                    val = text.split(',')[-1].strip()
+                    if dst:
+                        st[dst] = 'zero' if val in ('0x0', '0x00', '0') else 'prim'
+                else:
+                    for reg, kind in kinds_line.get(ln, {}).items():
+                        st[reg] = kind
+                states[i] = st
+                for t in succ[i]:
+                    merged = dict(states[t] or {})
+                    for reg, kind in st.items():
+                        if kind is None:
+                            continue
+                        merged[reg] = _join(merged.get(reg), kind)
+                    states[t] = merged
+            if [dict(s) if s is not None else None for s in states] == snapshot:
+                break
+
 
 def check_file(path, report):
     lines = path.read_text(errors='replace').splitlines()
     i = 0
     while i < len(lines):
-        if lines[i].startswith('.method '):
+        if lines[i].lstrip().startswith('.method '):
             name, body, end = parse_method(lines, i)
             check_method(f'{path.name}::{name}', body, report)
             i = end
         i += 1
 
 
+SELF_TESTS = [
+    ("bad handler: move-object from prim inside covered region",
+     """    .method public static test([Ljava/lang/String;)V
+        .registers 4
+        :try_start_0
+        invoke-virtual {p0}, Ljava/lang/Object;->toString()Ljava/lang/String;
+        move-result-object v0
+        invoke-virtual {v0}, Ljava/lang/String;->length()I
+        move-result v3
+        :try_end_0
+        .catch Ljava/lang/Exception; {:try_start_0 .. :try_end_0} :catch_0
+        return-void
+        :catch_0
+        move-exception v0
+        move-object/from16 v17, v3
+        return-void
+    .end method
+    """,
+     1),
+    ("good handler: move-object from ref source",
+     """    .method public static test([Ljava/lang/String;)V
+        .registers 4
+        :try_start_0
+        invoke-virtual {p0}, Ljava/lang/Object;->toString()Ljava/lang/String;
+        move-result-object v3
+        :try_end_0
+        .catch Ljava/lang/Exception; {:try_start_0 .. :try_end_0} :catch_0
+        return-void
+        :catch_0
+        move-exception v0
+        move-object/from16 v17, v3
+        return-void
+    .end method
+    """,
+     0),
+    ("good handler: move-object from re-assigned ref source",
+     """    .method public static test([Ljava/lang/String;)V
+        .registers 4
+        :try_start_0
+        invoke-virtual {p0}, Ljava/lang/Object;->toString()Ljava/lang/String;
+        move-result-object v0
+        invoke-virtual {v0}, Ljava/lang/String;->length()I
+        move-result v3
+        :try_end_0
+        .catch Ljava/lang/Exception; {:try_start_0 .. :try_end_0} :catch_0
+        return-void
+        :catch_0
+        move-exception v3
+        move-object/from16 v17, v3
+        return-void
+    .end method
+    """,
+     0),
+    ("bad merge: move-object at branch merge with prim path",
+     """    .method public static test(Z)V
+        .registers 3
+        if-eqz p0, :other
+        const/4 v0, 0x1
+        goto :merge
+        :other
+        const-string v0, "s"
+        :merge
+        move-object v1, v0
+        return-void
+    .end method
+    """,
+     1),
+    ("good merge: move-object at merge of two ref paths",
+     """    .method public static test(Z)V
+        .registers 3
+        if-eqz p0, :other
+        const-string v0, "a"
+        goto :merge
+        :other
+        const-string v0, "s"
+        :merge
+        move-object v1, v0
+        return-void
+    .end method
+    """,
+     0),
+    ("good merge: source unassigned on one path (conservative)",
+     """    .method public static test(Z)V
+        .registers 3
+        if-eqz p0, :other
+        goto :merge
+        :other
+        const-string v0, "s"
+        :merge
+        move-object v1, v0
+        return-void
+    .end method
+    """,
+     0),
+    ("bad merge: loop-crash class (equals()Z result merges with ref path)",
+     """    .method public static test([Ljava/lang/String;)V
+        .registers 8
+        const/4 v3, 0x1
+        aget-object v11, p0, v3
+        const-string v2, "inbox"
+        invoke-virtual {v11, v2}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+        move-result v3
+        if-eqz v3, :cond_gen
+        const-string v3, "ok"
+        goto :done
+        :cond_gen
+        move-object v17, v3
+        :done
+        return-void
+    .end method
+    """,
+     1),
+]
+
+
+def run_self_test():
+    import tempfile
+    ok = True
+    for desc, text, want in SELF_TESTS:
+        with tempfile.NamedTemporaryFile('w', suffix='.smali', delete=False) as fh:
+            fh.write(text)
+            p = Path(fh.name)
+        report = []
+        check_file(p, report)
+        p.unlink()
+        got = len(report)
+        mark = 'ok' if (got > 0) == (want > 0) else 'FAIL'
+        if mark == 'FAIL':
+            ok = False
+        print(f'  [{mark}] {desc} (findings={got}, want>{"0" if want else "0"})')
+        for r in report:
+            print(f'        {r}')
+    return ok
+
+
 def main(argv):
+    if len(argv) >= 2 and argv[1] == '--self-test':
+        print('self-test:')
+        return 0 if run_self_test() else 1
     if len(argv) < 2:
         print(__doc__)
         return 1

@@ -1039,6 +1039,18 @@ def build(ip, port, output, icon=None):
         print(stdOutput("error") + "Output name must be a plain file name (letters, digits, . _ -)")
         sys.exit(1)
 
+    # Build provenance: make stale-source builds impossible to miss (several
+    # crash rounds were caused by testing an old evil.apk without git pull).
+    try:
+        head = subprocess.check_output(
+            ["git", "log", "--oneline", "-1"],
+            cwd=os.path.dirname(os.path.abspath(__file__)) or ".",
+            stderr=subprocess.DEVNULL).decode("utf-8", "replace").strip()
+    except Exception:
+        head = "(not a git checkout)"
+    print(stdOutput("info") + "Building from source snapshot: %s" % head)
+    print(stdOutput("info") + "If that is NOT today's fix commit: stop, run 'git pull', rebuild.")
+
     log = get_log()
     log.info("build", "building APK for %s:%s -> %s" % (ip, port, output or "karma.apk"))
     editor = os.path.join("Compiled_apk", "smali", "com", "example", "reverseshell2", "config.smali")
