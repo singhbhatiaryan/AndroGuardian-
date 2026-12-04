@@ -28,6 +28,79 @@ NO_FALLTHROUGH_RE = re.compile(
     r'^\s+(goto\S*|return\S*|throw\S*|packed-switch|sparse-switch)(\s|$)')
 INSTR_RE = re.compile(r'^\s+[a-z][a-z0-9-/\.;,\s\[\]{}$]*$')
 
+# coarse register-kind inference for check 5 (ref / prim / wide)
+def _classify_op(op):
+    if op in ('move-exception', 'new-instance', 'sget-object', 'iget-object',
+              'aget-object', 'checkcast', 'move-result-object') \
+            or op.startswith('move-object') or op.startswith('const-string'):
+        return 'ref'
+    if op.startswith(('const-wide', 'move-wide', 'sget-wide', 'iget-wide',
+                      'aget-wide')) or op == 'move-result-wide':
+        return 'wide'
+    if op == 'move-result' or op == 'const' or op.startswith('const/') \
+            or op in ('sget', 'iget', 'aget', 'array-length') \
+            or op.startswith(('neg-', 'add-', 'sub-', 'mul-', 'div-', 'rem-',
+                              'and-', 'or-', 'xor-', 'shl-', 'shr-', 'ushr-',
+                              'rsub-', 'cmp')):
+        if op.endswith(('-long', '-double')):
+            return 'wide'
+        return 'prim'
+    return None
+
+
+def _param_slots(descriptor_args):
+    """Return per-slot kinds for p-registers derived from a method arg list."""
+    slots = []
+    i = 0
+    while i < len(descriptor_args):
+        c = descriptor_args[i]
+        if c in 'L[':
+            j = i
+            while j < len(descriptor_args) and descriptor_args[j] == '[':
+                j += 1
+            if j < len(descriptor_args) and descriptor_args[j] == 'L':
+                j = descriptor_args.index(';', j) + 1
+            else:
+                j += 1
+            slots.append('ref')
+            i = j
+        elif c in 'IJBCSZ':
+            slots.append('prim')
+            i += 1
+        elif c in 'DF':
+            slots.append('wide')
+            slots.append('wide')
+            i += 1
+        else:
+            slots.append('unknown')
+            i += 1
+    return slots
+
+
+def method_reg_kinds(body, header):
+    """line -> {reg: kind} of kinds ASSIGNED at that line (approximate)."""
+    is_static = ' static ' in header or header.startswith('static')
+    args = header[header.index('(') + 1:header.rindex(')')] if '(' in header else ''
+    slots = _param_slots(args)
+    if not is_static:
+        slots = ['ref'] + slots
+    out = {}
+    for ln, text in body:
+        t = text.strip()
+        if not t or t.startswith('.') or t.startswith(':'):
+            continue
+        op = t.split()[0]
+        kind = _classify_op(op)
+        if kind is None:
+            continue
+        dst = t.split()[1].split(',')[0].strip()
+        if not re.match(r'^(v|p)\d+$', dst):
+            continue
+        out.setdefault(ln, {})[dst] = kind
+    for idx, k in enumerate(slots):
+        out.setdefault(-1, {})['p%d' % idx] = k
+    return out
+
 
 def parse_method(lines, start_idx):
     """Return (name, body_lines_with_numbers, end_idx)."""
@@ -139,6 +212,63 @@ def check_method(name, body, report):
                 report.append(f'{name}: @{ln} references undefined label '
                               f'{ref}: {text.strip()!r}')
 
+    # 5. handler move-object sources must be references on every covered
+    #    throw edge: a catch handler's registers are the MERGE of the states
+    #    at all covered instructions, so if a register holds a primitive
+    #    anywhere inside the region, `move-object dst, reg` at the handler
+    #    fails verification (ART: "copy1 v17<-v3 type=Boolean").
+    header = name.split('::')[-1]
+    reg_kinds = method_reg_kinds(body, header)
+    instr_by_line = dict(instrs)
+    handler_entry_lines = set()
+    for ln, s, e, h, t in catches:
+        if h in labels:
+            eln, _ = first_instr_after(labels[h])
+            if eln is not None:
+                handler_entry_lines.add(eln)
+    # handler body extent: entry .. next entry (or end)
+    entries = sorted(handler_entry_lines)
+    for ln, s, e, h, t in catches:
+        if h not in labels or s not in labels or e not in labels:
+            continue
+        eln, _ = first_instr_after(labels[h])
+        if eln is None:
+            continue
+        region = [l for l, _ in instrs
+                  if addr_of(labels[s]) <= l < addr_of(labels[e])]
+        region_kinds = {r: {k} for r, k in reg_kinds.get(-1, {}).items()}
+        for l in region:
+            for reg, kind in reg_kinds.get(l, {}).items():
+                region_kinds.setdefault(reg, set()).add(kind)
+        reassigned = set()
+        for l in sorted(instr_by_line):
+            if l < eln:
+                continue
+            text = instr_by_line.get(l, '')
+            if l > eln and re.match(
+                    r'\s+(goto\S*|return\S*|throw\S*|if-\S*|packed-switch|'
+                    r'sparse-switch)(\s|$)', text):
+                break  # handler entry block only
+            m = re.match(r'\s+move-object\S*\s+(v\d+|p\d+),\s*(v\d+|p\d+)', text)
+            if m:
+                src = m.group(2)
+                kinds = region_kinds.get(src, set())
+                bad = sorted(kinds & {'prim', 'wide'})
+                if bad and src not in reassigned:
+                    report.append(
+                        '%s: handler %s does move-object from %s (@%d: %r) but %s '
+                        'holds %s inside covered region %s..%s and is not '
+                        'reassigned first - handler entries see the MERGED '
+                        'state of every throw edge (VerifyError: copy1 %s<-%s)'
+                        % (name, h, src, l, text.strip(), src, bad, s, e,
+                           m.group(1), src))
+                continue
+            # any assignment inside the handler overwrites the merged type
+            mm = re.match(r'\s+[a-z][\w/-]*\s+((v|p)\d+)', text)
+            if mm and not text.strip().startswith(('invoke-', 'if-', 'goto')):
+                reassigned.add(mm.group(1))
+            continue
+        
 
 def check_file(path, report):
     lines = path.read_text(errors='replace').splitlines()

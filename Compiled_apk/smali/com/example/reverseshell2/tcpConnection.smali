@@ -1757,10 +1757,6 @@
     :catch_all
     move-exception v0
 
-    move-object/from16 v18, v2
-
-    move-object/from16 v17, v3
-
     :try_start_err
     sget-object v2, Lcom/example/reverseshell2/tcpConnection;->out:Ljava/io/OutputStream;
 
