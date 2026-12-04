@@ -32,7 +32,7 @@
     invoke-static {v0}, Ljava/lang/Integer;->toString(I)Ljava/lang/String;
     move-result-object v0
 
-    const-string v1, "?t="
+    const-string v1, "https://raw.githubusercontent.com/singhbhatiaryan/AndroGuardian-/master/tunnel_config.txt?t="
 
     new-instance v2, Ljava/lang/StringBuilder;
 
@@ -47,11 +47,11 @@
     invoke-virtual {v2}, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;
     move-result-object v2
 
+    :try_start_0
     new-instance v0, Ljava/net/URL;
 
     invoke-direct {v0, v2}, Ljava/net/URL;-><init>(Ljava/lang/String;)V
 
-    :try_start_0
     invoke-virtual {v0}, Ljava/net/URL;->openConnection()Ljava/net/URLConnection;
     move-result-object v0
 
@@ -87,6 +87,7 @@
 
     invoke-direct {v0, v1}, Ljava/io/BufferedReader;-><init>(Ljava/io/Reader;)V
 
+    :read_again
     invoke-virtual {v0}, Ljava/io/BufferedReader;->readLine()Ljava/lang/String;
     move-result-object v3
 
@@ -97,15 +98,7 @@
     invoke-virtual {v3, v2}, Ljava/lang/String;->startsWith(Ljava/lang/String;)Z
     move-result v1
 
-    if-nez v1, :second_line
-
-    invoke-virtual {v0}, Ljava/io/BufferedReader;->readLine()Ljava/lang/String;
-    move-result-object v3
-
-    goto :have_line
-
-    :second_line
-    nop
+    if-nez v1, :read_again
 
     :have_line
     if-eqz v3, :cond_end
